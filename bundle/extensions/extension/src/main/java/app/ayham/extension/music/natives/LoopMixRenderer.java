@@ -1,7 +1,7 @@
 package app.ayham.extension.music.natives;
 
 /**
- * Spike: upstream's native loop-mix renderer (libautomix_loopmix.so, from the upstream phone app):
+ * upstream's native loop-mix renderer (libautomix_loopmix.so, from the upstream phone app):
  * two Signalsmith Stretch decks following beat knots, with gain / 250 Hz shelf / high-pass envelopes.
  * JNI entry points are bound to this class name.
  */

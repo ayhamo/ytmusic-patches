@@ -1,7 +1,7 @@
 package app.ayham.extension.music.natives;
 
 /**
- * Spike: the open-unmix STFT front end of upstream's libautomix_analysis.so (JNI bound to this class name).
+ * The open-unmix STFT front end of upstream's libautomix_analysis.so (JNI bound to this class name).
  * nativeCompute returns bin-major [channel][bin][frame] magnitudes, the model's [1, 2, bins, frames] layout.
  */
 public final class VocalSpectrogram {

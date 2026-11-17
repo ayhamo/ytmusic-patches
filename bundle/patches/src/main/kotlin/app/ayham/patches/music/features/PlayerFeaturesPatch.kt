@@ -169,7 +169,7 @@ val playerFeaturesPatch = patch(
                     appendChild("$AUTOMIX.AutomixVersionPreference") {
                         setAttribute("android:key", "ayham_automix_version")
                         setAttribute("android:title", "Automix version")
-                        setAttribute("android:summary", "%s. Original: upstream web's automix, a gentle bass and treble cross, equal-power fade. Advanced: plus the upstream phone's ideas: a blend point where the two songs don't sing over each other, a quick bass swap at the middle, the old song's highs fading while the new one opens up, blends that end where the music ends, the next song never more than a quarter in.")
+                        setAttribute("android:summary", "%s. Original: upstream web's automix, a gentle bass and treble cross, equal-power fade. Advanced: plus the upstream phone's ideas: a blend point where the two songs don't sing over each other, a quick bass swap at the middle, the old song's highs fading while the new one opens up, blends that end where the music ends, the next song never more than a quarter in. Automix v2 (test): Advanced with v2's rules: up to 4%% apart one song is sped up, 4-8%% both glide to meet; further apart, or with clashing bass styles, a beatless bridge or a straight hand-over; a blend both songs would sing over becomes a drop-in or a muffle.")
                         setAttribute("android:defaultValue", "1")
                         setAttribute("android:dependency", "ayham_automix_enabled")
                     }

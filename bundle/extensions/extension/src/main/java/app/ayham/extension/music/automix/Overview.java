@@ -173,18 +173,61 @@ public final class Overview {
         return out;
     }
 
-    /** "120 BPM", "8A · F minor", "3:20" from the song's analysis. */
-    public static List<String> tags(String id) {
-        List<String> t = new ArrayList<>();
-        Analysis a = id == null || Automix.context() == null ? null : Analyzer.get(Automix.context(), id);
-        if (a == null) {
-            if (id != null && Analyzer.busy(id)) t.add("Analysing…");
-            return t;
+    /** What a song row shows at its right end (editor.md §14 rule 2): "120 BPM", the Camelot pill, "3:20"; null: none. */
+    public static final class SongTags {
+        public String bpm, camelot, keyName, duration;
+
+        /** One string per look, so the rows are made again only when it changes. */
+        public String sig() {
+            return bpm + "|" + camelot + "|" + keyName + "|" + duration;
         }
-        if (a.bpm > 0) t.add(Math.round(a.bpm) + " BPM");
-        if (a.camelotNum > 0) t.add(a.camelotNum + "" + a.camelotLetter + (a.keyName != null && !a.keyName.isEmpty() ? " · " + a.keyName : ""));
-        if (a.durationSec > 0) t.add(clock(a.durationSec));
+    }
+
+    /** The row's tags from the song's saved analysis; a song not analysed yet has none (rule 2). */
+    public static SongTags songTags(String id) {
+        SongTags t = new SongTags();
+        Analysis a = id == null || Automix.context() == null ? null : Analyzer.get(Automix.context(), id);
+        if (a == null) return t;
+        if (a.bpm > 0) t.bpm = Math.round(a.bpm) + " BPM";
+        t.camelot = camelot(a.camelotNum, a.camelotLetter, a.keyName, a.keyConfidence);
+        if (t.camelot != null && a.keyName != null && !a.keyName.isEmpty()) t.keyName = a.keyName;
+        if (a.durationSec > 0) t.duration = clock(a.durationSec);
         return t;
+    }
+
+    /** The confidence a key is shown at (as Best Mix and the planner take a key): under it, no pill. */
+    public static final double KEY_MIN_CONFIDENCE = 0.5;
+    private static final int[] CAMELOT_MAJOR = {8, 3, 10, 5, 12, 7, 2, 9, 4, 11, 6, 1}, CAMELOT_MINOR = {5, 12, 7, 2, 9, 4, 11, 6, 1, 8, 3, 10};
+
+    /**
+     * A key's Camelot code ("2B") for the pill (editor.md §14 rule 8): the analysis' own, else from
+     * its key name by rule 8's table ("F# major", "Eb minor"); null with no key or a key under
+     * KEY_MIN_CONFIDENCE. A display mapping only: the analysis is not changed.
+     */
+    public static String camelot(int num, char letter, String keyName, double confidence) {
+        if (!(confidence >= KEY_MIN_CONFIDENCE)) return null;
+        if (num > 0 && (letter == 'A' || letter == 'B')) return num + "" + letter;
+        java.util.regex.Matcher m = java.util.regex.Pattern.compile("^([A-Ga-g])([#b]?)\\s+(major|minor)$")
+                .matcher(keyName == null ? "" : keyName.trim());
+        if (!m.matches()) return null;
+        int pc = "c d ef g a b".indexOf(Character.toLowerCase(m.group(1).charAt(0)));
+        pc = Math.floorMod(pc + ("#".equals(m.group(2)) ? 1 : "b".equals(m.group(2)) ? -1 : 0), 12);
+        return "minor".equals(m.group(3)) ? CAMELOT_MINOR[pc] + "A" : CAMELOT_MAJOR[pc] + "B";
+    }
+
+    /**
+     * The length pill's text (editor.md §14 rule 7) for the edit [ov] (null: Auto): the bars asked,
+     * else "Auto · N bars" with the plan's; a Loop pick its loop's bars; a plan with no bars (a
+     * crossfade-style one) its seconds.
+     */
+    public String pillText(MixOverride ov) {
+        int asked = ov != null ? ov.bars : 0;
+        boolean loopPick = ov != null && "loop".equals(ov.preset);
+        int shown = why != null ? 0 : loop != null ? loop.totalBars : plan != null && !"crossfade".equals(plan.style) ? plan.bars : 0;
+        String secs = why == null && D > 0 ? String.format(Locale.ROOT, "%.1f s", D) : "";
+        if (asked > 0 && !loopPick) return shown == 0 && !secs.isEmpty() ? secs : asked + " bars";
+        if (shown > 0) return loopPick ? shown + " bars" : "Auto · " + shown + " bars";
+        return secs.isEmpty() ? "Auto" : secs;
     }
 
     public static String clock(double s) {

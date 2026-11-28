@@ -702,18 +702,42 @@ public final class Automix {
     }
 
     /**
-     * The overview's ■ (editor.md §14 rule 6) while a mix is heard: it stops as the listener's pause
-     * stops it (onPauseVideo), then YT's player pauses. A loop mix holds YT paused, so pausing YT
-     * alone would leave the loop playing. False when no mix is heard.
+     * The overview's ■ (editor.md §14 rule 6) while a mix is heard: YT's player pauses, and the mix
+     * stops as the listener's pause stops it once YT's session reads paused (PAUSE_STOP_MS at most).
+     * Stopped first, the mix gave YT's still playing player its volume back, heard at full volume
+     * until YT's pause came through. A loop mix holds YT paused, so it stops at once (pausing YT
+     * alone would leave the loop playing). False when no mix is heard.
      */
     public static boolean pauseMix() {
         Engine e = engine;
         if (e == null || !e.running() || !e.tookOverOnce()) return false;
-        e.stopNow("paused");
         Context c = context();
-        if (c != null) ytControls(c, t -> t.pause());
+        if (c == null || e.loopHolding()) {
+            e.stopNow("paused");
+            if (c != null) ytControls(c, t -> t.pause());
+            return true;
+        }
+        long from = SystemClock.elapsedRealtime();
+        ytControls(c, t -> {
+            t.pause();
+            main.post(new Runnable() {
+                @Override
+                public void run() {
+                    if (engine != e || !e.running()) return;
+                    if (Features.ytSessionPaused() || SystemClock.elapsedRealtime() - from >= PAUSE_STOP_MS) e.stopNow("paused");
+                    else main.postDelayed(this, PAUSE_CHECK_MS);
+                }
+            });
+        });
+        // YT's session not reached: the mix stops all the same
+        main.postDelayed(() -> {
+            if (engine == e && e.running()) e.stopNow("paused");
+        }, PAUSE_STOP_MS + 500);
         return true;
     }
+
+    /** The longest the overview's ■ waits for YT's session to read paused before it stops the mix. */
+    static final long PAUSE_STOP_MS = 1500;
 
     /** The overview's ▶ and ■ with no mix heard: YT's own play or pause, as the listener's press. */
     public static void playerPlay(boolean play) {
@@ -802,25 +826,56 @@ public final class Automix {
      * past MAX_LOCKED is refused.
      */
     public static String setOverride(String pairKey, MixOverride ov) {
-        ov = MixOverride.normalize(ov);
         synchronized (Automix.class) {
             java.util.LinkedHashMap<String, MixOverride> m = overrides();
-            String refused = MixOverride.lockRefused(m, pairKey, ov);
+            String refused = MixOverride.saveInto(m, pairKey, ov, settings().version == 3 ? 3 : 2, System.currentTimeMillis());
             if (refused != null) return refused;
-            if (ov != null) {
-                ov.engine = settings().version == 3 ? 3 : 2;
-                ov.savedAt = System.currentTimeMillis();
-            }
-            MixOverride.keep(m, pairKey, ov);
-            try {
-                java.util.Map<String, Object> o = new java.util.LinkedHashMap<>();
-                for (java.util.Map.Entry<String, MixOverride> e : m.entrySet()) o.put(e.getKey(), e.getValue().toJson());
-                if (app != null) prefs(app).edit().putString(KEY_PICKS, Json.write(o)).apply();
-            } catch (Throwable t) {
-                Log.w(TAG, "pair overrides not saved", t);
-            }
+            ov = m.get(pairKey);
+            writeOverrides(m);
         }
         Log.i(TAG, "override for " + pairKey + ": " + (ov == null ? "auto" : Json.write(ov.toJson())));
+        replanIfPlaying(pairKey);
+        return null;
+    }
+
+    /**
+     * Many pairs' overrides saved at once (a mix file's import, mix-file.md): each as setOverride
+     * takes it (the locked cap, the oldest unlocked out), the saved edits written once and one log
+     * line. Off the main thread is fine. Returns why each was refused, null where saved.
+     */
+    public static java.util.List<String> setOverrides(java.util.List<String> pairKeys, java.util.List<MixOverride> ovs) {
+        java.util.List<String> why;
+        String playing = curId + ">" + nextId;
+        boolean replan = false;
+        int saved = 0;
+        synchronized (Automix.class) {
+            java.util.LinkedHashMap<String, MixOverride> m = overrides();
+            why = MixOverride.saveAllInto(m, pairKeys, ovs, settings().version == 3 ? 3 : 2, System.currentTimeMillis());
+            for (int i = 0; i < why.size(); i++) {
+                if (why.get(i) != null) continue;
+                saved++;
+                if (pairKeys.get(i).equals(playing)) replan = true;
+            }
+            if (saved > 0) writeOverrides(m);
+        }
+        Log.i(TAG, "overrides imported: " + saved + " saved, " + (why.size() - saved) + " refused");
+        if (replan) main.post(() -> replanIfPlaying(playing));
+        return why;
+    }
+
+    /** The saved overrides into the app's storage (holding Automix.class). */
+    private static void writeOverrides(java.util.LinkedHashMap<String, MixOverride> m) {
+        try {
+            java.util.Map<String, Object> o = new java.util.LinkedHashMap<>();
+            for (java.util.Map.Entry<String, MixOverride> e : m.entrySet()) o.put(e.getKey(), e.getValue().toJson());
+            if (app != null) prefs(app).edit().putString(KEY_PICKS, Json.write(o)).apply();
+        } catch (Throwable t) {
+            Log.w(TAG, "pair overrides not saved", t);
+        }
+    }
+
+    /** The pair playing now is planned afresh after its override changed (editor.md §8). */
+    private static void replanIfPlaying(String pairKey) {
         // planned afresh (an armed mix, not started yet, is dropped for the new plan)
         if (pairKey.equals(curId + ">" + nextId)) {
             Engine e = engine;
@@ -830,7 +885,6 @@ public final class Automix {
                 amx.shown = null;
             }
         }
-        return null;
     }
 
     /** The playing song jumps to [sec] (the overview's preview: just before the mix). */

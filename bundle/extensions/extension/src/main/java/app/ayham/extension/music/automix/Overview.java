@@ -139,6 +139,123 @@ public final class Overview {
         return c != null && c.active ? c.input + (t - c.output) * c.rate : Double.NaN;
     }
 
+    /**
+     * The outgoing song's second at mix time t for the drawing (editor.md §14 rule 3): outTrack where
+     * it is heard, and past its last heard moment on at its own speed (the part not heard, dimmed).
+     * NaN where it is silent inside the mix (a loop mix's gap).
+     */
+    public double outDrawTrack(double t) {
+        double v = outTrack(t);
+        if (!Double.isNaN(v) || t < 0) return v;
+        double end, at;
+        if (x != null) {
+            double[] last = lastActive(x.outChanges, x.releaseAt);
+            if (last == null || t < last[0]) return Double.NaN;
+            end = last[0];
+            at = last[1];
+        } else {
+            end = D;
+            at = outTrack(D);
+        }
+        if (Double.isNaN(at)) return Double.NaN;
+        double own = plan != null && plan.speedOut > 0 ? plan.speedOut : 1;
+        return at + (t - end) * own;
+    }
+
+    /**
+     * The incoming song's second at mix time t for the drawing (§14 rule 3): inTrack where it is
+     * heard, and before its first heard moment going backwards from where it enters (dimmed).
+     */
+    public double inDrawTrack(double t) {
+        double v = inTrack(t);
+        if (!Double.isNaN(v)) return v;
+        double start, at;
+        if (x != null) {
+            Planner.Change first = null;
+            for (Planner.Change c : x.inChanges) {
+                if (c.active) {
+                    first = c;
+                    break;
+                }
+            }
+            if (first == null) return Double.NaN;
+            start = first.output;
+            at = first.input;
+        } else {
+            boolean glide = "blend".equals(plan.style) && plan.glide != null;
+            start = glide ? 0 : plan.inDelaySec > 0 ? Math.min(plan.inDelaySec, D) : 0;
+            at = glide ? clocks().in.applyAsDouble(0) : plan.mixInTrackTime;
+        }
+        if (t >= start) return Double.NaN;
+        double own = plan != null && plan.speedIn > 0 ? plan.speedIn : 1;
+        return at - (start - t) * own;
+    }
+
+    /** The mix time and song second where the last active stretch before [until] ends, or null. */
+    private static double[] lastActive(List<Planner.Change> changes, double until) {
+        double[] out = null;
+        for (int i = 0; i < changes.size(); i++) {
+            Planner.Change c = changes.get(i);
+            if (c.output >= until) break;
+            if (!c.active) continue;
+            double end = i + 1 < changes.size() ? Math.min(until, changes.get(i + 1).output) : until;
+            out = new double[]{end, c.input + (end - c.output) * c.rate};
+        }
+        return out;
+    }
+
+    /** Whether song [lane] (0: the playing one) is heard at mix time t: not, it is drawn dimmed (§14 rule 3). */
+    public boolean heard(int lane, double t) {
+        return !Double.isNaN(lane == 0 ? outTrack(t) : inTrack(t));
+    }
+
+    /** Where the mix starts on the playing song's clock: the loop's start, else the blend's mix-out. */
+    public double start() {
+        return loop != null ? loop.out.loopStart : plan.mixOutTrackTime;
+    }
+
+    /**
+     * The play button's mode (editor.md §14 rule 6): "preview", "stop", "resume", or "" (not shown),
+     * with [paused] whether YT's player is paused and no mix of ours heard. Near the mix is from
+     * where Preview jumps to (its lead, a tempo ramp's too) on: there ■ stops rather than seeking.
+     */
+    public String playMode(boolean paused) {
+        if (why != null || toId == null) return "";
+        double left = Double.isNaN(at) ? Double.NaN : -at;
+        double lead = plan == null && loop == null ? 0 : start() - previewAt;
+        boolean mixing = !Double.isNaN(left) && left <= 0 && -left <= D, near = left > 0 && left <= lead + 1;
+        if (mixing || near) return paused ? "resume" : "stop";
+        if (editable && !provisional && previewAt > 0 && !Double.isNaN(left)) return paused ? "resume" : "preview";
+        return "";
+    }
+
+    /**
+     * The play button's own press held until the player shows it (§14 rule 6): after our ■ or ▶ the
+     * session still reads the old state for a moment, and a second tap meanwhile acted on that.
+     */
+    public static final class PlayHold {
+        public static final long HOLD_MS = 1500;
+        private boolean paused, on;
+        private long until;
+
+        /** Our press asked the player to be [paused] at [now] (ms). */
+        public void set(boolean paused, long now) {
+            this.paused = paused;
+            on = true;
+            until = now + HOLD_MS;
+        }
+
+        /** Whether to show the player paused: what was asked, until the session reads it or the hold runs out. */
+        public boolean paused(boolean actual, long now) {
+            if (!on) return actual;
+            if (actual == paused || now >= until) {
+                on = false;
+                return actual;
+            }
+            return paused;
+        }
+    }
+
     public double gainOut(double t) {
         return value(curves.out.get("gain"), t, 1);
     }
@@ -183,36 +300,54 @@ public final class Overview {
         }
     }
 
-    /** The row's tags from the song's saved analysis; a song not analysed yet has none (rule 2). */
+    /**
+     * The row's tags from the song's saved analysis (rule 2); a song not analysed yet has no BPM and
+     * no pill, its duration from YT's player when it is the song playing.
+     */
     public static SongTags songTags(String id) {
-        SongTags t = new SongTags();
         Analysis a = id == null || Automix.context() == null ? null : Analyzer.get(Automix.context(), id);
-        if (a == null) return t;
-        if (a.bpm > 0) t.bpm = Math.round(a.bpm) + " BPM";
-        t.camelot = camelot(a.camelotNum, a.camelotLetter, a.keyName, a.keyConfidence);
-        if (t.camelot != null && a.keyName != null && !a.keyName.isEmpty()) t.keyName = a.keyName;
-        if (a.durationSec > 0) t.duration = clock(a.durationSec);
+        double playerSec = Double.NaN;
+        if ((a == null || !(a.durationSec > 0)) && id != null && id.equals(Automix.currentId())) {
+            long ms = Automix.durationMs();
+            if (ms > 0) playerSec = ms / 1000.0;
+        }
+        return songTags(a, playerSec);
+    }
+
+    /** The tags from analysis [a] (null: not analysed), [playerSec] the length the player knows (NaN: none). */
+    public static SongTags songTags(Analysis a, double playerSec) {
+        SongTags t = new SongTags();
+        if (a != null) {
+            if (a.bpm > 0) t.bpm = Math.round(a.bpm) + " BPM";
+            t.camelot = camelot(a.camelotNum, a.camelotLetter, a.keyName, a.keyConfidence);
+            if (t.camelot != null && a.keyName != null && !a.keyName.isEmpty()) t.keyName = a.keyName;
+        }
+        double dur = a != null && a.durationSec > 0 ? a.durationSec : playerSec;
+        if (dur > 0) t.duration = clock(dur);
         return t;
     }
 
     /** The confidence a key is shown at (as Best Mix and the planner take a key): under it, no pill. */
     public static final double KEY_MIN_CONFIDENCE = 0.5;
-    private static final int[] CAMELOT_MAJOR = {8, 3, 10, 5, 12, 7, 2, 9, 4, 11, 6, 1}, CAMELOT_MINOR = {5, 12, 7, 2, 9, 4, 11, 6, 1, 8, 3, 10};
 
     /**
      * A key's Camelot code ("2B") for the pill (editor.md §14 rule 8): the analysis' own, else from
-     * its key name by rule 8's table ("F# major", "Eb minor"); null with no key or a key under
-     * KEY_MIN_CONFIDENCE. A display mapping only: the analysis is not changed.
+     * its key name by the analyser's own table (BeatGrid.camelot: "F# major", "E♭ minor", "Eb min");
+     * null with no key or a key under KEY_MIN_CONFIDENCE. A display mapping only: the analysis is
+     * not changed.
      */
     public static String camelot(int num, char letter, String keyName, double confidence) {
         if (!(confidence >= KEY_MIN_CONFIDENCE)) return null;
         if (num > 0 && (letter == 'A' || letter == 'B')) return num + "" + letter;
-        java.util.regex.Matcher m = java.util.regex.Pattern.compile("^([A-Ga-g])([#b]?)\\s+(major|minor)$")
-                .matcher(keyName == null ? "" : keyName.trim());
-        if (!m.matches()) return null;
-        int pc = "c d ef g a b".indexOf(Character.toLowerCase(m.group(1).charAt(0)));
-        pc = Math.floorMod(pc + ("#".equals(m.group(2)) ? 1 : "b".equals(m.group(2)) ? -1 : 0), 12);
-        return "minor".equals(m.group(3)) ? CAMELOT_MINOR[pc] + "A" : CAMELOT_MAJOR[pc] + "B";
+        if (keyName == null || keyName.trim().isEmpty()) return null;
+        String k = keyName.trim();
+        // (the analyser reads any second word but "maj…" as minor: a name here says which)
+        String[] parts = k.split("\\s+");
+        String mode = parts.length == 2 ? parts[1].toLowerCase(Locale.ROOT) : "";
+        if (!mode.startsWith("maj") && !mode.startsWith("min")) return null;
+        Analysis scratch = new Analysis();
+        if (!BeatGrid.camelot(Character.toUpperCase(k.charAt(0)) + k.substring(1), scratch)) return null;
+        return scratch.camelotNum + "" + scratch.camelotLetter;
     }
 
     /**

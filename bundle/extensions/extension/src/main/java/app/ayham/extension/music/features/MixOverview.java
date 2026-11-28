@@ -139,6 +139,10 @@ final class MixOverview {
     private static String refusedNote = "";
     /** The play button's mode (§14 rule 6): "preview", "stop", "resume", or "" (hidden). */
     private static String playMode = "";
+    /** ▶ and ■ as text, never a colour emoji (U+FE0E). */
+    private static final String PLAY_GLYPH = "▶︎", STOP_GLYPH = "■︎";
+    /** Our own ■ or ▶ held on the button until the session reads it (§14 rule 6). */
+    private static final Overview.PlayHold playHold = new Overview.PlayHold();
     private static long tagsAt;
     private static String tagsSig = "";
     private static final Map<String, Bitmap> covers = new HashMap<>();
@@ -200,7 +204,7 @@ final class MixOverview {
         titleRow.addView(badge, bl);
         badge.setVisibility(View.GONE);
         titles.addView(titleRow);
-        sub = text(a, "", 13, 0xB3FFFFFF, false);
+        sub = text(a, "", 13, 0xFFB3B3B3, false);
         titles.addView(sub);
         head.addView(titles, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
         TextView close = text(a, "×", 26, 0xCCFFFFFF, false);
@@ -221,11 +225,11 @@ final class MixOverview {
         well.setClipChildren(false);
         view = new MixView(a);
         well.addView(view, new android.widget.FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(a, 200)));
-        msg = text(a, "", 14, 0xB3FFFFFF, false);
+        msg = text(a, "", 14, 0xFFB3B3B3, false);
         msg.setGravity(Gravity.CENTER);
         well.addView(msg, new android.widget.FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(a, 200)));
         // §14 rule 6: Spotify's rounded play button on the window, the Preview of §6 (■ pauses near and in the mix)
-        play = text(a, "▶", 15, 0xFFFFFFFF, false);
+        play = text(a, PLAY_GLYPH, 15, 0xFFFFFFFF, false);
         play.setGravity(Gravity.CENTER);
         play.setIncludeFontPadding(false);
         GradientDrawable pb = new GradientDrawable();
@@ -233,7 +237,7 @@ final class MixOverview {
         pb.setCornerRadius(dp(a, 12));
         play.setBackground(pb);
         play.setOnClickListener(v -> playPressed());
-        play.setVisibility(View.GONE);
+        play.setVisibility(View.INVISIBLE);
         well.addView(play, new android.widget.FrameLayout.LayoutParams(dp(a, 44), dp(a, 30)));
         // §14 rule 7: the length pill on the window's bottom edge, the length choices of §6
         pill = text(a, "Auto", 12, 0xFFFFFFFF, true);
@@ -249,7 +253,7 @@ final class MixOverview {
         pill.setCompoundDrawablePadding(dp(a, 6));
         pill.setContentDescription("Length");
         pill.setOnClickListener(MixOverview::pickLength);
-        pill.setVisibility(View.GONE);
+        pill.setVisibility(View.INVISIBLE);
         well.addView(pill, new android.widget.FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
         card.addView(well);
         songIn = songRow(a, 0, 0);
@@ -284,7 +288,7 @@ final class MixOverview {
             View sw = i < 3 ? swatch(a, keys[i], 9, 9) : laneBar(a, keys[i]);
             ((LinearLayout.LayoutParams) sw.getLayoutParams()).rightMargin = dp(a, 4);
             legend.addView(sw);
-            TextView t = text(a, names[i], 11, 0xB3FFFFFF, false);
+            TextView t = text(a, names[i], 11, 0xFFB3B3B3, false);
             t.setPadding(0, 0, dp(a, 7), 0);
             legend.addView(t);
         }
@@ -309,7 +313,7 @@ final class MixOverview {
         String widest = SteadyLayout.widest(Overview.AUTO_NAMES, x -> first.getPaint().measureText(x));
         first.setGravity(Gravity.CENTER);
         first.setMinWidth((int) Math.ceil(first.getPaint().measureText(widest)) + first.getPaddingLeft() + first.getPaddingRight());
-        customToggle = text(a, "Customize ▸", 13, 0xB3FFFFFF, true);
+        customToggle = text(a, "Customize ▸", 13, 0xFFB3B3B3, true);
         customToggle.setPadding(0, dp(a, 8), 0, dp(a, 2));
         customToggle.setOnClickListener(v -> {
             boolean open = customBox.getVisibility() != View.VISIBLE;
@@ -365,7 +369,7 @@ final class MixOverview {
         LinearLayout win = new LinearLayout(a);
         win.setGravity(Gravity.CENTER_VERTICAL);
         win.setPadding(0, dp(a, 6), 0, 0);
-        win.addView(text(a, "Window", 13, 0xB3FFFFFF, false), new LinearLayout.LayoutParams(dp(a, 64), ViewGroup.LayoutParams.WRAP_CONTENT));
+        win.addView(text(a, "Window", 13, 0xFFB3B3B3, false), new LinearLayout.LayoutParams(dp(a, 64), ViewGroup.LayoutParams.WRAP_CONTENT));
         HorizontalScrollView ws = new HorizontalScrollView(a);
         ws.setHorizontalScrollBarEnabled(false);
         LinearLayout wc = new LinearLayout(a);
@@ -431,7 +435,7 @@ final class MixOverview {
         });
         actions.addView(reset, chipLp(a));
         card.addView(actions);
-        note = text(a, "", 12, 0xB3FFFFFF, false);
+        note = text(a, "", 12, 0xFFB3B3B3, false);
         note.setPadding(0, dp(a, 8), 0, 0);
         // three lines kept from the start: a note that first wraps would lift the chips above it
         // (the sheet sits on the bottom), and folding Customize lets the sheet's height go
@@ -449,7 +453,7 @@ final class MixOverview {
             if (at != null) app.ayham.extension.music.automix.MixFilesPreference.showMenu(at);
         });
         files.addView(filesChip, chipLp(a));
-        filesResult = text(a, "", 12, 0xB3FFFFFF, false);
+        filesResult = text(a, "", 12, 0xFFB3B3B3, false);
         filesResult.setPadding(dp(a, 4), 0, 0, 0);
         files.addView(filesResult, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
         card.addView(files);
@@ -484,7 +488,7 @@ final class MixOverview {
             lastQueueResult = QUEUE_HINT;
             lastQueueFor = null;
         }
-        queueResult = text(a, lastQueueResult, 12, 0xB3FFFFFF, false);
+        queueResult = text(a, lastQueueResult, 12, 0xFFB3B3B3, false);
         queueResult.setPadding(0, dp(a, 4), 0, 0);
         card.addView(queueResult);
         showQueueChips();
@@ -587,7 +591,7 @@ final class MixOverview {
         LinearLayout row = new LinearLayout(a);
         row.setGravity(Gravity.CENTER_VERTICAL);
         row.setPadding(0, dp(a, 6), 0, 0);
-        TextView l = text(a, label, 13, 0xB3FFFFFF, false);
+        TextView l = text(a, label, 13, 0xFFB3B3B3, false);
         row.addView(l, new LinearLayout.LayoutParams(dp(a, 64), ViewGroup.LayoutParams.WRAP_CONTENT));
         HorizontalScrollView scroll = new HorizontalScrollView(a);
         scroll.setHorizontalScrollBarEnabled(false);
@@ -764,24 +768,22 @@ final class MixOverview {
             }
             case "stop":
                 if (!Automix.pauseMix()) Automix.playerPlay(false);
+                playHold.set(true, android.os.SystemClock.uptimeMillis());
                 break;
             case "resume":
                 Automix.playerPlay(true);
+                playHold.set(false, android.os.SystemClock.uptimeMillis());
                 break;
             default:
         }
     }
 
-    /** The play button's mode now: "preview", "stop", "resume", or "" (not shown). */
+    /** The play button's mode now: "preview", "stop", "resume", or "" (not shown); Overview.playMode. */
     private static String playModeOf(Overview s) {
-        if (s.why != null || s.toId == null) return "";
-        double left = Double.isNaN(s.at) ? Double.NaN : -s.at;
-        boolean mixing = !Double.isNaN(left) && left <= 0 && -left <= s.D, near = left > 0 && left < 25;
-        // a loop mix holds YT's player paused while it is heard: the engine says whether a mix plays
+        // a loop mix holds YT's player paused while it is heard: the engine says whether a mix plays;
+        // our own press is held until the session reads it (a second tap meanwhile acted on the old state)
         boolean paused = !Automix.mixHeard() && PlayerScreen.sessionPaused();
-        if (mixing || near) return paused ? "resume" : "stop";
-        if (s.editable && !s.provisional && s.previewAt > 0 && !Double.isNaN(left)) return paused ? "resume" : "preview";
-        return "";
+        return s.playMode(playHold.paused(paused, android.os.SystemClock.uptimeMillis()));
     }
 
     private static void enable(TextView c, boolean on) {
@@ -1034,7 +1036,7 @@ final class MixOverview {
         LinearLayout rep = new LinearLayout(a);
         rep.setGravity(Gravity.CENTER_VERTICAL);
         rep.setPadding(0, dp(a, 6), 0, 0);
-        rep.addView(text(a, "Repeat", 13, 0xB3FFFFFF, false), new LinearLayout.LayoutParams(dp(a, 64), ViewGroup.LayoutParams.WRAP_CONTENT));
+        rep.addView(text(a, "Repeat", 13, 0xFFB3B3B3, false), new LinearLayout.LayoutParams(dp(a, 64), ViewGroup.LayoutParams.WRAP_CONTENT));
         rep.addView(text(a, "from ", 13, 0xE6FFFFFF, false));
         repFrom = numberField(a, "0", "Where the part to repeat starts");
         rep.addView(repFrom, new LinearLayout.LayoutParams(dp(a, 52), ViewGroup.LayoutParams.WRAP_CONTENT));
@@ -1312,11 +1314,11 @@ final class MixOverview {
             msg.setText(s.why);
             msg.setVisibility(View.VISIBLE);
             view.setVisibility(View.INVISIBLE);
-            if (!songsSig.isEmpty()) {
-                songOut.removeAllViews();
-                songIn.removeAllViews();
-                songsSig = "";
-            }
+            // §14 rule 2: the playing song's row and "Nothing queued" when no song comes next; a pair
+            // with no mix (No transition) keeps both its rows
+            String cur = Automix.currentId(), next = Automix.nextId();
+            boolean nothingNext = s.toId == null && cur != null && (next == null || next.equals(cur));
+            rows(s, s.fromId != null ? s.fromId : nothingNext ? cur : null);
             clock.setText("");
             controls(s);
             return;
@@ -1324,17 +1326,7 @@ final class MixOverview {
         msg.setVisibility(View.GONE);
         view.setVisibility(View.VISIBLE);
         set(sub, s.describe());
-        // the cards again once an analysis lands (their BPM and key): looked at once a second
-        long now = android.os.SystemClock.uptimeMillis();
-        if (now - tagsAt > 1000) {
-            tagsAt = now;
-            tagsSig = Overview.songTags(s.fromId).sig() + "|" + Overview.songTags(s.toId).sig();
-        }
-        String ss = s.pairKey + "|" + s.fromTitle + "|" + s.toTitle + "|" + tagsSig;
-        if (!ss.equals(songsSig)) {
-            songsSig = ss;
-            songs(s);
-        }
+        rows(s, s.fromId);
         controls(s);
         view.show(s);
         place(s);
@@ -1354,16 +1346,16 @@ final class MixOverview {
         float d = view.getResources().getDisplayMetrics().density;
         // kept on the drawing when the window is zoomed or scrolled past its edge
         float x = Math.min(w - 24 * d, Math.max(24 * d, cx));
-        if (play.getWidth() > 0) {
-            play.setTranslationX(Math.round(x - play.getWidth() / 2f));
-            play.setTranslationY(Math.round(h / 2f - play.getHeight() / 2f));
-        }
-        if (pill.getWidth() > 0) {
-            float px = Math.min(w - pill.getWidth() / 2f, Math.max(pill.getWidth() / 2f, x));
-            pill.setTranslationX(Math.round(px - pill.getWidth() / 2f));
-            // the window ends 2 dp above the drawing's foot
-            pill.setTranslationY(Math.round(h - 2 * d - pill.getHeight() / 2f));
-        }
+        // the button's own size (44 x 30 dp), known before its first layout
+        play.setTranslationX(Math.round(x - 22 * d));
+        play.setTranslationY(Math.round(h / 2f - 15 * d));
+        // the pill measured with the text it has now: its width changes with the text before the next layout
+        pill.measure(View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED), View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED));
+        float pw = pill.getMeasuredWidth(), ph = pill.getMeasuredHeight();
+        float px = Math.min(w - pw / 2f, Math.max(pw / 2f, x));
+        pill.setTranslationX(Math.round(px - pw / 2f));
+        // the window ends 2 dp above the drawing's foot
+        pill.setTranslationY(Math.round(h - 2 * d - ph / 2f));
     }
 
     private static void set(TextView t, String s) {
@@ -1403,7 +1395,10 @@ final class MixOverview {
         // §14 rule 7: the pill reads the plan's length (its choices in pickLength)
         set(pill, s.pillText(ov));
         enable(pill, pair && !preset.equals("none"));
-        int pv = has && pair ? View.VISIBLE : View.GONE;
+        // (hidden while a curve is drawn: the button and the pill sit over the window, on its points; INVISIBLE,
+        // not GONE, so they keep their size and show at their place the frame they come back)
+        boolean drawing = drawOn(s);
+        int pv = has && pair && !drawing ? View.VISIBLE : View.INVISIBLE;
         if (pill.getVisibility() != pv) pill.setVisibility(pv);
         boolean winOn = windowEditable(s);
         boolean hasWin = ov != null && (ov.out != null || ov.in != null);
@@ -1426,11 +1421,11 @@ final class MixOverview {
         boolean custom = ov != null;
         if (custom != (badge.getVisibility() == View.VISIBLE)) badge.setVisibility(custom ? View.VISIBLE : View.GONE);
         // §14 rule 6: the play button's mode (Preview, ■, ▶)
-        String mode = playModeOf(s);
+        String mode = drawing ? "" : playModeOf(s);
         if (!mode.equals(playMode)) {
             playMode = mode;
-            play.setVisibility(mode.isEmpty() ? View.GONE : View.VISIBLE);
-            play.setText(mode.equals("stop") ? "■" : "▶");
+            play.setVisibility(mode.isEmpty() ? View.INVISIBLE : View.VISIBLE);
+            play.setText(mode.equals("stop") ? STOP_GLYPH : PLAY_GLYPH);
             play.setContentDescription(mode.equals("stop") ? "Pause" : mode.equals("resume") ? "Play" : "Preview: jump to just before the mix");
         }
 
@@ -1480,14 +1475,42 @@ final class MixOverview {
         return r;
     }
 
-    /** The two songs (§14 rule 2): the playing one above the waveforms, the next one below. */
-    private static void songs(Overview s) {
-        Context a = songOut.getContext();
+    /** The pair the row tags were last read for. */
+    private static String tagsFor = "";
+
+    /**
+     * The song rows for the playing song [from] (null: no rows) and the overview's next song (none:
+     * "Nothing queued"), made again when the songs or their tags change.
+     */
+    private static void rows(Overview s, String from) {
+        if (from == null) {
+            if (!songsSig.isEmpty()) {
+                songOut.removeAllViews();
+                songIn.removeAllViews();
+                songsSig = "";
+            }
+            return;
+        }
+        String to = s.toId;
+        // the cards again once an analysis lands (their BPM and key): looked at once a second
+        long now = android.os.SystemClock.uptimeMillis();
+        String pair = from + ">" + to;
+        if (now - tagsAt > 1000 || !pair.equals(tagsFor)) {
+            tagsAt = now;
+            tagsFor = pair;
+            tagsSig = Overview.songTags(from).sig() + "|" + Overview.songTags(to).sig();
+        }
+        String[] a = from.equals(s.fromId) && s.fromTitle != null ? new String[]{s.fromTitle, s.fromArtist} : Automix.names(from);
+        String[] b = to == null ? null : s.toTitle != null ? new String[]{s.toTitle, s.toArtist} : Automix.names(to);
+        String ss = pair + "|" + (a != null ? a[0] : null) + "|" + (b != null ? b[0] : null) + "|" + tagsSig;
+        if (ss.equals(songsSig)) return;
+        songsSig = ss;
+        Context c = songOut.getContext();
         songOut.removeAllViews();
         songIn.removeAllViews();
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1);
-        songOut.addView(song(a, s.fromId, s.fromTitle, s.fromArtist), lp);
-        songIn.addView(song(a, s.toId, s.toTitle, s.toArtist), new LinearLayout.LayoutParams(lp));
+        songOut.addView(song(c, from, a != null ? a[0] : null, a != null ? a[1] : null), lp);
+        songIn.addView(song(c, to, b != null ? b[0] : null, b != null ? b[1] : null), new LinearLayout.LayoutParams(lp));
     }
 
     /** One row: the cover, the title over the artist, then the BPM, the Camelot pill and the duration. */
@@ -1737,31 +1760,21 @@ final class MixOverview {
             String want = o.pairKey + "|" + o.style() + "|" + (o.plan != null ? String.format(Locale.ROOT, "%.2f|%.2f|%s", o.plan.mixOutTrackTime, o.plan.mixInTrackTime, o.plan.preset) : o.loop.out.loopStart)
                     + "|" + String.format(Locale.ROOT, "%.2f", o.D) + "|" + o.bars() + "|" + w + "x" + h + "|" + (wa != null) + (wb != null) + "|" + o.provisional
                     + "|" + System.identityHashCode(o.curves) + String.format(Locale.ROOT, "|%.4f|%.4f", f0, f1);
+            // the dragged song's waveform slides by what the drag moved it (snapped), the other stays; drawn
+            // again rather than the picture moved, so its dimmed part still starts at the window's edge
+            Drag d = drag;
+            int dragLane = d != null && d.pos != null ? (d.out ? 0 : 1) : -1;
+            double shift = dragLane < 0 ? 0 : d.pos.sec - d.base;
+            if (dragLane >= 0) want += String.format(Locale.ROOT, "|drag%d:%.4f", dragLane, shift);
             if (!want.equals(sig) || layer == null || layer.getWidth() != w || layer.getHeight() != h) {
                 sig = want;
-                layer = drawStatic(o, w, h, wa, wb);
+                layer = drawStatic(o, w, h, wa, wb, dragLane, shift);
+                beats = o.beats(Math.max(0, t0), Math.min(o.D, t1));
             }
             // the mix window under the waveforms, drawn here rather than in the layer: it stays put while
             // a song's half slides under it in a drag
             drawWindow(c, o, w, h);
-            Drag d = drag;
-            if (d != null && d.pos != null) {
-                // the dragged song's lane slides by what the drag moved it (snapped), the other stays
-                float gap = 10 * getResources().getDisplayMetrics().density, laneH = (h - gap * 3) / 2;
-                float top = d.out ? gap : gap * 2 + laneH;
-                float dx = (float) (-(d.pos.sec - d.base) / d.span * w);
-                c.save();
-                c.clipOutRect(0, top - gap / 2, w, top + laneH + gap / 2);
-                c.drawBitmap(layer, 0, 0, null);
-                c.restore();
-                c.save();
-                c.clipRect(0, top - gap / 2, w, top + laneH + gap / 2);
-                c.translate(dx, 0);
-                c.drawBitmap(layer, 0, 0, null);
-                c.restore();
-            } else {
-                c.drawBitmap(layer, 0, 0, null);
-            }
+            c.drawBitmap(layer, 0, 0, null);
             drawPoints(c, o, w, h);
             // the playhead, on the mix's clock (§14 rule 9: 2.5 dp, Spotify's green)
             if (!Double.isNaN(o.at) && o.at >= t0 && o.at <= t1) {
@@ -1779,18 +1792,33 @@ final class MixOverview {
          */
         private void drawWindow(Canvas g, Overview o, int w, int h) {
             float d = getResources().getDisplayMetrics().density;
-            float fx0 = X(0, w), fx1 = X(o.D, w);
+            float fx0 = X(0, w), fx1 = X(o.D, w), r = 8 * d;
             paint.setStyle(Paint.Style.FILL);
             paint.setColor(0x13FFFFFF);
-            g.drawRoundRect(new RectF(fx0, 2 * d, fx1, h - 2 * d), 8 * d, 8 * d, paint);
+            g.drawRoundRect(fx0, 2 * d, fx1, h - 2 * d, r, r, paint);
+            List<double[]> bs = beats;
+            if (bs == null || bs.isEmpty()) return;
+            // the grid inside the window's rounded corners only (rule 4)
+            winClip.rewind();
+            winRect.set(fx0, 2 * d, fx1, h - 2 * d);
+            winClip.addRoundRect(winRect, r, r, Path.Direction.CW);
+            g.save();
+            g.clipPath(winClip);
             paint.setStrokeWidth(Math.max(1, d / 2));
-            for (double[] beat : o.beats(Math.max(0, t0), Math.min(o.D, t1))) {
+            for (int i = 0, n = bs.size(); i < n; i++) {
+                double[] beat = bs.get(i);
                 if (beat[0] < 0 || beat[0] > o.D) continue;   // (a loop mix lists all its beats)
                 float x = X(beat[0], w);
                 paint.setColor(beat[1] > 0 ? 0x0FFFFFFF : 0x08FFFFFF);
                 g.drawLine(x, 2 * d, x, h - 2 * d, paint);
             }
+            g.restore();
         }
+
+        /** The beat grid for the picture now (Overview.beats), made with the layer: not on every frame. */
+        private List<double[]> beats;
+        private final Path winClip = new Path();
+        private final RectF winRect = new RectF();
 
         /** The window's middle on screen (x), for the play button and the pill (§14 rules 6, 7). */
         float windowMid() {
@@ -1904,8 +1932,7 @@ final class MixOverview {
             float dd = getResources().getDisplayMetrics().density;
             float x0 = X(0, w), x1 = X(o.D, w);
             int color = LANE_COLORS[lane];
-            g.save();
-            g.clipRect(x0, 0, x1, h);
+            float[][][] both = new float[2][][];
             for (int k = 0; k < 2; k++) {
                 double[][] pts = DrawEdit.points(d, key, k == 0);
                 if (pts.length == 0) continue;
@@ -1913,6 +1940,10 @@ final class MixOverview {
                 for (int i = 0; i < pts.length; i++) {
                     xy[i] = new float[]{X(MixOverride.drawSec(pts[i][0], d.unit, c.beatSec, c.glide), w), Y(key, k, DrawEdit.norm(key, pts[i][1]), h)};
                 }
+                both[k] = xy;
+                // the curve inside the window only
+                g.save();
+                g.clipRect(x0, 0, x1, h);
                 paint.setStyle(Paint.Style.STROKE);
                 paint.setStrokeWidth(2.5f * dd);
                 paint.setColor(color);
@@ -1921,8 +1952,13 @@ final class MixOverview {
                 for (float[] q : xy) path.lineTo(q[0], q[1]);
                 path.lineTo(x1, xy[xy.length - 1][1]);
                 g.drawPath(path, paint);
-                // §14 rule 5: Spotify's handles, 10 dp across: the card's colour ringed 2.5 dp in the
-                // lane's (the dragged one filled white)
+                g.restore();
+            }
+            // §14 rule 5: Spotify's handles, 10 dp across: the card's colour ringed 2.5 dp in the lane's
+            // (the dragged one filled white); whole, not clipped, at the window's edges
+            for (int k = 0; k < 2; k++) {
+                float[][] xy = both[k];
+                if (xy == null) continue;
                 for (int i = 0; i < xy.length; i++) {
                     boolean held = pd != null && pd.out == (k == 0) && pd.i == i;
                     float r = 3.75f * dd;
@@ -1936,7 +1972,6 @@ final class MixOverview {
                 }
             }
             paint.setStyle(Paint.Style.FILL);
-            g.restore();
         }
 
         private float X(double t, int w) {
@@ -1947,7 +1982,8 @@ final class MixOverview {
             return t0 + (x / (double) w) * (t1 - t0);
         }
 
-        private Bitmap drawStatic(Overview o, int w, int h, Waves.Wave wa, Waves.Wave wb) {
+        /** The picture; song [dragLane]'s waveform (-1: none) [shift] song seconds on, as a drag moved it. */
+        private Bitmap drawStatic(Overview o, int w, int h, Waves.Wave wa, Waves.Wave wb, int dragLane, double shift) {
             // one bitmap reused while the size holds (a pinch redraws it on every step)
             Bitmap b = layer;
             if (b != null && b.getWidth() == w && b.getHeight() == h) b.eraseColor(0);
@@ -1971,15 +2007,17 @@ final class MixOverview {
                 float yMid = top[lane] + laneH / 2, half = laneH / 2 - 2 * d;
                 Waves.Wave wave = waves[lane];
                 if (wave == null) continue;
+                double sh = lane == dragLane ? shift : 0;
                 for (float x = 0; x < w; x += step) {
                     double t = T(x + step / 2, w);
-                    double tt = track(o, lane, t);
+                    double tt = track(o, lane, t) + sh;
                     if (Double.isNaN(tt) || tt < 0) continue;
-                    double ta = track(o, lane, T(x, w)), tb = track(o, lane, T(x + step, w));
+                    double ta = track(o, lane, T(x, w)) + sh, tb = track(o, lane, T(x + step, w)) + sh;
                     double from = Math.min(tt, Double.isNaN(ta) ? tt : ta), to = Math.max(tt, Double.isNaN(tb) ? tt : tb);
                     if (!wave.peaks(from, to, v)) continue;
-                    // dimmed only where it is not heard: the playing song after the window, the next song before it
-                    int[] colors = (lane == 0 ? t > o.D : t < 0) ? BAND_DIM : BAND_COLORS;
+                    // dimmed only where it is not heard: the playing song after the window, the next song
+                    // before it (and before a late entry); on the mix's clock, so a drag keeps it at the window's edge
+                    int[] colors = o.heard(lane, t) ? BAND_COLORS : BAND_DIM;
                     for (int k = 0; k < 3; k++) {
                         float amp = v[k] * half;
                         if (amp < 0.5f) continue;
@@ -2038,9 +2076,9 @@ final class MixOverview {
             return b;
         }
 
-        /** The song second deck [lane] plays at mix time t (0: the playing song), NaN while silent. */
+        /** The song second deck [lane] (0: the playing song) is drawn at for mix time t, heard or not (§14 rule 3); NaN: none. */
         private static double track(Overview o, int lane, double t) {
-            return lane == 0 ? o.outTrack(t) : o.inTrack(t);
+            return lane == 0 ? o.outDrawTrack(t) : o.inDrawTrack(t);
         }
 
         /** One lane's curve inside the window. kind 0: dB (0 at the top, the cut at the bottom); 1: low-pass Hz; 2: high-pass Hz; 3: an amount 0..1. */

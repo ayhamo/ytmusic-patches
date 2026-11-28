@@ -826,25 +826,56 @@ public final class Automix {
      * past MAX_LOCKED is refused.
      */
     public static String setOverride(String pairKey, MixOverride ov) {
-        ov = MixOverride.normalize(ov);
         synchronized (Automix.class) {
             java.util.LinkedHashMap<String, MixOverride> m = overrides();
-            String refused = MixOverride.lockRefused(m, pairKey, ov);
+            String refused = MixOverride.saveInto(m, pairKey, ov, settings().version == 3 ? 3 : 2, System.currentTimeMillis());
             if (refused != null) return refused;
-            if (ov != null) {
-                ov.engine = settings().version == 3 ? 3 : 2;
-                ov.savedAt = System.currentTimeMillis();
-            }
-            MixOverride.keep(m, pairKey, ov);
-            try {
-                java.util.Map<String, Object> o = new java.util.LinkedHashMap<>();
-                for (java.util.Map.Entry<String, MixOverride> e : m.entrySet()) o.put(e.getKey(), e.getValue().toJson());
-                if (app != null) prefs(app).edit().putString(KEY_PICKS, Json.write(o)).apply();
-            } catch (Throwable t) {
-                Log.w(TAG, "pair overrides not saved", t);
-            }
+            ov = m.get(pairKey);
+            writeOverrides(m);
         }
         Log.i(TAG, "override for " + pairKey + ": " + (ov == null ? "auto" : Json.write(ov.toJson())));
+        replanIfPlaying(pairKey);
+        return null;
+    }
+
+    /**
+     * Many pairs' overrides saved at once (a mix file's import, mix-file.md): each as setOverride
+     * takes it (the locked cap, the oldest unlocked out), the saved edits written once and one log
+     * line. Off the main thread is fine. Returns why each was refused, null where saved.
+     */
+    public static java.util.List<String> setOverrides(java.util.List<String> pairKeys, java.util.List<MixOverride> ovs) {
+        java.util.List<String> why;
+        String playing = curId + ">" + nextId;
+        boolean replan = false;
+        int saved = 0;
+        synchronized (Automix.class) {
+            java.util.LinkedHashMap<String, MixOverride> m = overrides();
+            why = MixOverride.saveAllInto(m, pairKeys, ovs, settings().version == 3 ? 3 : 2, System.currentTimeMillis());
+            for (int i = 0; i < why.size(); i++) {
+                if (why.get(i) != null) continue;
+                saved++;
+                if (pairKeys.get(i).equals(playing)) replan = true;
+            }
+            if (saved > 0) writeOverrides(m);
+        }
+        Log.i(TAG, "overrides imported: " + saved + " saved, " + (why.size() - saved) + " refused");
+        if (replan) main.post(() -> replanIfPlaying(playing));
+        return why;
+    }
+
+    /** The saved overrides into the app's storage (holding Automix.class). */
+    private static void writeOverrides(java.util.LinkedHashMap<String, MixOverride> m) {
+        try {
+            java.util.Map<String, Object> o = new java.util.LinkedHashMap<>();
+            for (java.util.Map.Entry<String, MixOverride> e : m.entrySet()) o.put(e.getKey(), e.getValue().toJson());
+            if (app != null) prefs(app).edit().putString(KEY_PICKS, Json.write(o)).apply();
+        } catch (Throwable t) {
+            Log.w(TAG, "pair overrides not saved", t);
+        }
+    }
+
+    /** The pair playing now is planned afresh after its override changed (editor.md §8). */
+    private static void replanIfPlaying(String pairKey) {
         // planned afresh (an armed mix, not started yet, is dropped for the new plan)
         if (pairKey.equals(curId + ">" + nextId)) {
             Engine e = engine;
@@ -854,7 +885,6 @@ public final class Automix {
                 amx.shown = null;
             }
         }
-        return null;
     }
 
     /** The playing song jumps to [sec] (the overview's preview: just before the mix). */

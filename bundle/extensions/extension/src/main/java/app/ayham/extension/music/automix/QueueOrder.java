@@ -7,6 +7,7 @@ import android.util.Log;
 
 import java.lang.reflect.Method;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.HashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -14,6 +15,7 @@ import java.util.Map;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
 import java.util.function.Consumer;
 
 /**
@@ -26,23 +28,23 @@ public final class QueueOrder {
     private static final String TAG = "AyhamBestMix";
     private static final String JAM = "app.morphe.extension.music.patches.jam.YouTubeMusicBridge";
     private static final Handler main = new Handler(Looper.getMainLooper());
-    /** Apple lookups at a time (they go to the network). */
+    /** Apple lookups at a time (they go to the network), and each round's longest wait (the extension's). */
     private static final int APPLE_AT_ONCE = 6;
+    private static final long APPLE_WAIT_MS = Analyzer.APPLE_WAIT_MS;
 
     private QueueOrder() {
     }
 
-    /** The upcoming order before the last sort: the playing song and the ids after it. */
-    private static volatile String undoCurrent;
-    private static volatile List<String> undoIds;
+    /** What Restore puts back (BestMix.Undo), null: nothing. */
+    private static volatile BestMix.Undo undo;
     private static volatile boolean busy;
 
     /** Rule 1: Restore is offered while the queue Best Mix sorted still plays (the playing song is one of it). */
     public static boolean canRestore() {
-        List<String> ids = undoIds;
-        if (ids == null) return false;
+        BestMix.Undo u = undo;
+        if (u == null || u.alive().isEmpty()) return false;
         String cur = Automix.currentId();
-        return cur == null || cur.equals(undoCurrent) || ids.contains(cur);
+        return cur == null || cur.equals(u.current) || u.ids.contains(cur);
     }
 
     public static boolean busy() {
@@ -54,18 +56,31 @@ public final class QueueOrder {
         Object access;
         Class<?> type;
         java.util.concurrent.Executor exec;
+        Method items, current, videoId, title, artist;
 
         Object[] items() throws Exception {
-            Object[] a = (Object[]) type.getMethod("patch_jamItems").invoke(access);
+            Object[] a = (Object[]) items.invoke(access);
             return a == null ? new Object[0] : a;
         }
 
         int current() throws Exception {
-            return (int) type.getMethod("patch_jamCurrent").invoke(access);
+            return (int) current.invoke(access);
         }
 
+        /** "" when the bridge has none (a null would end the sort with no word). */
         String id(Object item) throws Exception {
-            return (String) type.getMethod("patch_jamVideoId", Object.class).invoke(access, item);
+            String s = (String) videoId.invoke(access, item);
+            return s == null ? "" : s;
+        }
+
+        /** The queue's title or artist of an entry, null when the bridge has none. */
+        String name(Method m, Object item) {
+            if (m == null) return null;
+            try {
+                return (String) m.invoke(access, item);
+            } catch (Throwable t) {
+                return null;
+            }
         }
 
         /** Casting: the queue lives on the other device, and the bridge only edits a local one. */
@@ -74,6 +89,17 @@ public final class QueueOrder {
                 return (boolean) type.getMethod("patch_jamLocal").invoke(access);
             } catch (Throwable t) {
                 return true;
+            }
+        }
+
+        /** Runs [r] on YT's queue thread; false when it won't take it. */
+        boolean run(Runnable r) {
+            try {
+                exec.execute(r);
+                return true;
+            } catch (Throwable t) {
+                Log.w(TAG, "the queue thread refused the work", t);
+                return false;
             }
         }
     }
@@ -89,6 +115,11 @@ public final class QueueOrder {
             j.access = access;
             j.type = Class.forName(JAM + "$QueueAccess");
             j.exec = (java.util.concurrent.Executor) j.type.getMethod("patch_jamExecutor").invoke(access);
+            j.items = j.type.getMethod("patch_jamItems");
+            j.current = j.type.getMethod("patch_jamCurrent");
+            j.videoId = j.type.getMethod("patch_jamVideoId", Object.class);
+            j.title = optional(j.type, "patch_jamTitle");
+            j.artist = optional(j.type, "patch_jamArtist");
             return j;
         } catch (Throwable t) {
             Log.w(TAG, "no queue bridge", t);
@@ -96,12 +127,22 @@ public final class QueueOrder {
         }
     }
 
-    /** The queue as it is now (on YT's queue thread): {current index, its id, the ids after it}. */
+    private static Method optional(Class<?> type, String name) {
+        try {
+            return type.getMethod(name, Object.class);
+        } catch (Throwable t) {
+            return null;
+        }
+    }
+
+    /** The queue as it is now (on YT's queue thread): its entries, the playing one, and the ones after it with their ids and names. */
     private static final class Snapshot {
         int index;
         String current;
-        List<String> ids = new ArrayList<>();
+        List<Object> items;
+        List<String> ids = new ArrayList<>(), titles = new ArrayList<>(), artists = new ArrayList<>();
         List<Object> upcoming = new ArrayList<>();
+        String currentTitle, currentArtist;
     }
 
     private static Snapshot snapshot(Jam j) throws Exception {
@@ -111,10 +152,15 @@ public final class QueueOrder {
         if (items.length == 0 || cur < 0 || cur >= items.length) throw new Refused("YouTube Music's queue isn't ready");
         Snapshot s = new Snapshot();
         s.index = cur;
+        s.items = Arrays.asList(items);
         s.current = j.id(items[cur]);
+        s.currentTitle = j.name(j.title, items[cur]);
+        s.currentArtist = j.name(j.artist, items[cur]);
         for (int i = cur + 1; i < items.length; i++) {
             s.upcoming.add(items[i]);
             s.ids.add(j.id(items[i]));
+            s.titles.add(j.name(j.title, items[i]));
+            s.artists.add(j.name(j.artist, items[i]));
         }
         return s;
     }
@@ -127,19 +173,11 @@ public final class QueueOrder {
     }
 
     /**
-     * Rule 7: the songs after [current] put in the order of [ids], the others after them as they
-     * were, in one go on YT's queue thread. Answers how many entries moved.
+     * Rule 7: the entries after the playing one in [s] put in the order [want], in one go on YT's
+     * queue thread, [before] run just before the first move. Answers how many entries moved; refused
+     * when YT's queue reads back in another order than sent.
      */
-    private static int write(Jam j, String current, List<String> ids) throws Exception {
-        Snapshot s = snapshot(j);
-        if (current != null && !current.equals(s.current)) throw new Refused("another song is playing now");
-        List<Object> want = BestMix.reordered(s.upcoming, ids, it -> {
-            try {
-                return j.id(it);
-            } catch (Exception e) {
-                return "";
-            }
-        });
+    private static int write(Jam j, Snapshot s, List<Object> want, Runnable before) throws Exception {
         List<int[]> moves = BestMix.moves(s.upcoming, want);
         if (moves.isEmpty()) return 0;
         Method move;
@@ -150,7 +188,7 @@ public final class QueueOrder {
         }
         int base = s.index + 1;
         try {
-            for (int[] m : moves) move.invoke(j.access, base + m[0], base + m[1]);
+            BestMix.play(moves, before, (from, to) -> move.invoke(j.access, base + from, base + to));
         } catch (java.lang.reflect.InvocationTargetException e) {
             Log.w(TAG, "a queue move failed", e.getCause());
             throw new Refused("YouTube Music's queue refused the new order");
@@ -161,7 +199,10 @@ public final class QueueOrder {
         if (idx != s.index) Log.w(TAG, "the queue's index moved from " + s.index + " to " + idx);
         boolean same = after.length == base + want.size();
         for (int k = 0; same && k < want.size(); k++) same = after[base + k] == want.get(k);
-        if (!same) Log.w(TAG, "the queue reads back in another order than sent");
+        if (!same) {
+            Log.w(TAG, "the queue reads back in another order than sent");
+            throw new Refused("YouTube Music's queue came back in another order");
+        }
         Log.i(TAG, moves.size() + " queue moves for the " + s.upcoming.size() + " songs after the playing one");
         return moves.size();
     }
@@ -183,7 +224,8 @@ public final class QueueOrder {
             busy = false;
             done.accept(line);
         });
-        j.exec.execute(() -> {
+        String refused = "Not sorted: YouTube Music's queue is busy, try again.";
+        if (!j.run(() -> {
             Snapshot q;
             try {
                 q = snapshot(j);
@@ -194,13 +236,15 @@ public final class QueueOrder {
             // the sort off YT's queue thread: saved analyses read from disk, Apple's from the network
             new Thread(() -> {
                 try {
-                    List<String> ids = q.ids.subList(0, Math.min(BestMix.MAX_SONGS, q.ids.size()));
+                    int n = Math.min(BestMix.MAX_SONGS, q.ids.size());
+                    List<String> ids = q.ids.subList(0, n);
+                    Map<String, String[]> names = new HashMap<>();
+                    names.put(q.current, new String[]{q.currentTitle, q.currentArtist});
+                    for (int i = 0; i < n; i++) names.putIfAbsent(q.ids.get(i), new String[]{q.titles.get(i), q.artists.get(i)});
                     Map<String, Analysis> analyses = new HashMap<>();
-                    Map<String, BestMix.Summary> summaries = summaries(c, q.current, ids, analyses);
-                    Planner.Settings s = Automix.settings();
-                    // the bench's way (rule 6): Auto, the length the planner picks
-                    s.bars = 0;
-                    s.userBars = false;
+                    Map<String, BestMix.Summary> summaries = summaries(c, q.current, ids, names, analyses);
+                    // the bench's way (rule 6): Auto, default settings, no mixes heard lately
+                    Planner.Settings s = BestMix.planSettings();
                     BestMix.PlanPair plan = (from, to) -> BestMix.planCost(s, from, to, analyses.get(from), analyses.get(to));
                     List<BestMix.Song> songs = new ArrayList<>();
                     for (String id : ids) songs.add(song(id, summaries, analyses));
@@ -220,33 +264,45 @@ public final class QueueOrder {
                         end.accept(BestMix.ALREADY + ".");
                         return;
                     }
-                    j.exec.execute(() -> {
+                    if (!j.run(() -> {
                         try {
-                            int moved = write(j, q.current, order);
+                            // the queue as it is now: songs added since the read stay after the sorted ones
+                            Snapshot now = snapshot(j);
+                            if (!q.current.equals(now.current)) throw new Refused("another song is playing now");
+                            int moved = write(j, now, reordered(now, order), () -> undo = BestMix.undoFor(undo, now.items, now.current, now.ids, now.upcoming));
                             if (moved > 0) {
-                                undoCurrent = q.current;
-                                undoIds = new ArrayList<>(q.ids);
                                 Automix.refreshQueue();
                                 end.accept(BestMix.said(r) + ".");
                             } else end.accept(BestMix.ALREADY + ".");
                         } catch (Throwable t) {
                             if (!(t instanceof Refused)) Log.w(TAG, "Best Mix failed", t);
+                            // a move made before the failure stays undoable (the undo was saved first)
+                            if (undo != null) Automix.refreshQueue();
                             end.accept("Not sorted: " + why(t) + ".");
                         }
-                    });
+                    })) end.accept(refused);
                 } catch (Throwable t) {
                     Log.w(TAG, "Best Mix failed", t);
                     end.accept("Not sorted: " + why(t) + ".");
                 }
             }, "AyhamBestMix").start();
-        });
+        })) end.accept(refused);
+    }
+
+    /** The snapshot's upcoming entries in the order of [ids] (its own ids: no bridge call per comparison). */
+    private static List<Object> reordered(Snapshot s, List<String> ids) {
+        List<Integer> at = new ArrayList<>();
+        for (int i = 0; i < s.upcoming.size(); i++) at.add(i);
+        List<Object> want = new ArrayList<>();
+        for (int i : BestMix.reordered(at, ids, s.ids::get)) want.add(s.upcoming.get(i));
+        return want;
     }
 
     /** Restore order (rule 1): the songs Best Mix moved back in their old order; songs added since stay after them. */
     public static void restore(Consumer<String> done) {
-        List<String> ids = undoIds;
+        BestMix.Undo u = undo;
         Jam j = jam();
-        if (ids == null) {
+        if (u == null) {
             done.accept("Not restored: nothing to restore.");
             return;
         }
@@ -259,30 +315,30 @@ public final class QueueOrder {
             return;
         }
         busy = true;
-        j.exec.execute(() -> {
+        Consumer<String> end = line -> main.post(() -> {
+            busy = false;
+            done.accept(line);
+        });
+        if (!j.run(() -> {
             String line;
             try {
                 Snapshot s = snapshot(j);
-                if (!s.current.equals(undoCurrent) && !ids.contains(s.current)) {
-                    // the queue was replaced (a new playlist, a radio): nothing of it to put back
-                    undoIds = null;
-                    line = "Not restored: the queue was replaced.";
+                BestMix.Restore r = BestMix.restore(u, s.items, s.upcoming);
+                if (r.refused != null) {
+                    if (r.spent && undo == u) undo = null;
+                    line = "Not restored: " + r.refused + ".";
                 } else {
-                    write(j, null, ids);
-                    undoIds = null;
-                    Automix.refreshQueue();
-                    line = "Best Mix: the queue is back in its old order.";
+                    int moved = write(j, s, r.want, null);
+                    if (undo == u) undo = null;
+                    if (moved > 0) Automix.refreshQueue();
+                    line = moved > 0 ? "Best Mix: the queue is back in its old order." : "Best Mix: the queue is already in its old order.";
                 }
             } catch (Throwable t) {
                 if (!(t instanceof Refused)) Log.w(TAG, "restore failed", t);
                 line = "Not restored: " + why(t) + ".";
             }
-            String said = line;
-            main.post(() -> {
-                busy = false;
-                done.accept(said);
-            });
-        });
+            end.accept(line);
+        })) end.accept("Not restored: YouTube Music's queue is busy, try again.");
     }
 
     private static String why(Throwable t) {
@@ -301,10 +357,12 @@ public final class QueueOrder {
 
     /**
      * Rule 3: each song's summary from its saved analysis (then it can be planned too), else from
-     * Apple's (BestMix.apple), else none. Analyses are not waited for: only saved ones count.
+     * Apple's (looked up by the queue's title and artist, a few at a time, each round waited for at
+     * most as long as an analysis waits for Apple), else none. Analyses are not waited for: only
+     * saved ones count, read without being kept in memory.
      */
-    private static Map<String, BestMix.Summary> summaries(Context c, String current, List<String> ids, Map<String, Analysis> analyses)
-            throws Exception {
+    private static Map<String, BestMix.Summary> summaries(Context c, String current, List<String> ids, Map<String, String[]> names,
+                                                          Map<String, Analysis> analyses) {
         Map<String, BestMix.Summary> out = new HashMap<>();
         List<String> needApple = new ArrayList<>();
         LinkedHashSet<String> all = new LinkedHashSet<>();
@@ -312,7 +370,7 @@ public final class QueueOrder {
         all.addAll(ids);
         for (String id : all) {
             if (id == null || id.isEmpty()) continue;
-            Analysis a = Analyzer.get(c, id);
+            Analysis a = Analyzer.saved(c, id);
             if (a != null && !a.stub && a.durationSec > 0) {
                 analyses.put(id, a);
                 out.put(id, BestMix.fromOurs(a));
@@ -324,11 +382,23 @@ public final class QueueOrder {
         ExecutorService pool = Executors.newFixedThreadPool(Math.min(APPLE_AT_ONCE, needApple.size()));
         try {
             List<Future<BestMix.Apple>> found = new ArrayList<>();
-            for (String id : needApple) found.add(pool.submit(() -> apple.find(id)));
+            for (String id : needApple) {
+                String[] nm = names.get(id);
+                if (nm == null || nm[0] == null) nm = Automix.names(id);
+                String title = nm == null ? null : nm[0], artist = nm == null ? null : nm[1];
+                found.add(pool.submit(() -> apple.find(id, title, artist)));
+            }
+            // the rounds of APPLE_AT_ONCE run one after another: the last may end that many waits in
+            long rounds = (needApple.size() + APPLE_AT_ONCE - 1) / APPLE_AT_ONCE;
+            long deadline = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(APPLE_WAIT_MS * rounds);
             for (int i = 0; i < found.size(); i++) {
                 try {
-                    BestMix.Apple ap = found.get(i).get();
+                    long left = Math.max(0, deadline - System.nanoTime());
+                    BestMix.Apple ap = found.get(i).get(left, TimeUnit.NANOSECONDS);
                     if (ap != null && ap.attributes != null && ap.durationSec > 0) out.put(needApple.get(i), BestMix.fromApple(ap.attributes, ap.durationSec));
+                } catch (java.util.concurrent.TimeoutException e) {
+                    found.get(i).cancel(true);
+                    Log.i(TAG, "Best Mix: no Apple Music analysis for " + needApple.get(i) + " (Apple took too long)");
                 } catch (Exception e) {
                     // that song gets no summary
                 }

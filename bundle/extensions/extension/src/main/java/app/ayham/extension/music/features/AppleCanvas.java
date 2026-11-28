@@ -296,9 +296,14 @@ public final class AppleCanvas {
 
     /** Apple's catalog at [path] ("us/artists/123?..."), with the web player's token. */
     public static JSONObject catalog(String path) throws Exception {
+        return new JSONObject(catalogText(path));
+    }
+
+    /** The same answer as text, for a caller with its own JSON reader (it is parsed once, there). */
+    public static String catalogText(String path) throws Exception {
         String bearer = token();
         if (bearer == null) throw new IllegalStateException("no web player token");
-        return new JSONObject(get(AMP + path, bearer));
+        return get(AMP + path, bearer);
     }
 
     private static synchronized String token() throws Exception {

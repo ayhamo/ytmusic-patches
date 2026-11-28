@@ -115,6 +115,19 @@ final class Analyzer {
         Analyzer.class.notifyAll();
     }
 
+    /**
+     * The analysis, if done, without keeping it in memory: Best Mix reads up to 51 songs, and they
+     * would push the playing and next song's analyses out of the 12 kept.
+     */
+    static Analysis saved(Context c, String id) {
+        if (id == null) return null;
+        synchronized (Analyzer.class) {
+            Analysis a = results.get(id);
+            if (a != null) return a;
+        }
+        return load(c, id);
+    }
+
     /** The analysis, if done (from memory, or the saved one). */
     static synchronized Analysis get(Context c, String id) {
         if (id == null) return null;
@@ -744,7 +757,11 @@ final class Analyzer {
     /** The Apple lookup's longest wait, from the analysis' start (the download runs alongside). */
     static final long APPLE_WAIT_MS = 15_000;
 
-    /** apple-analysis.md rule 2 on its own thread: the song's queue title and artist, the player's length when it plays. */
+    /**
+     * apple-analysis.md rule 2 on its own thread: the song's queue title and artist, the player's length
+     * when it plays. A song not playing has no length yet: a wrong cut picked then is chosen again
+     * with the decoded length (AppleAnalysis.apply).
+     */
     private static java.util.concurrent.FutureTask<AppleAnalysis.Answer> appleLookup(String id) {
         String[] names = Automix.names(id);
         String title = names == null ? null : names[0], artist = names == null ? null : names[1];
@@ -809,7 +826,7 @@ final class Analyzer {
         long tb = SystemClock.elapsedRealtime();
         if (apple != null) {
             stage(id, "checking Apple's beats", 0.22f);
-            String[] why = new String[1];
+            String[] why = new String[2];
             try {
                 float[] mono22 = d.monoRate == AppleAnalysis.ENV_RATE ? monoSpan(d, 0, dur) : resampleMono(d, AppleAnalysis.ENV_RATE);
                 java.util.List<double[]> windows = new java.util.ArrayList<>();
@@ -818,10 +835,12 @@ final class Analyzer {
             } catch (Throwable t) {
                 why[0] = AppleAnalysis.reason(t);
             }
+            // one line either way, the check's peak and scores in it when it got that far
+            String scores = why[1] != null ? "; " + why[1] : "";
             if (fromApple)
-                Log.i(TAG, String.format(Locale.US, "analysis of %s: from Apple Music's analysis (%s, %s, offset %d ms)", id,
-                        a.appleAnalysis.id, a.appleAnalysis.why, Math.round(a.appleAnalysis.offsetSec * 1000)));
-            else Log.i(TAG, "analysis of " + id + ": Apple Music's analysis not used (" + why[0] + "): our models");
+                Log.i(TAG, String.format(Locale.US, "analysis of %s: from Apple Music's analysis (%s, %s, offset %d ms%s)", id,
+                        a.appleAnalysis.id, a.appleAnalysis.why, Math.round(a.appleAnalysis.offsetSec * 1000), scores));
+            else Log.i(TAG, "analysis of " + id + ": Apple Music's analysis not used (" + why[0] + scores + "): our models");
         }
 
         long tn = 0;

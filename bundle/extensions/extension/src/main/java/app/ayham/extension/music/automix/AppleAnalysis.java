@@ -111,6 +111,15 @@ public final class AppleAnalysis {
         public String id;
         public double durationSec = Double.NaN;
         public Attrs attrs;
+        /**
+         * What the lookup chose from, kept to choose again once our copy's length is known (a song
+         * not playing is looked up without one): its video id, Apple's rows, whether they came by
+         * ISRC, and what was looked for.
+         */
+        String videoId;
+        List<TrackMatcher.Candidate> rows;
+        boolean byIsrc;
+        TrackMatcher.Target target;
     }
 
     // ---------------------------------------------------------------------------------------------
@@ -328,6 +337,9 @@ public final class AppleAnalysis {
         c.peakScore = best[1];
         c.ownScore = s0;
         if (!finite(best[1])) return found(c, Double.NaN, "our copy is too short");
+        // a silent copy scores 0 at every lag: its flat top's middle would pass below as a move of
+        // about half a beat, and both edges would "agree" on it
+        if (!(best[1] > 0)) return found(c, Double.NaN, "our copy has no onsets");
         if (Math.abs(best[0]) <= NEAR_SEC) return found(c, best[0], "on Apple's times");
         double end = env.values.length * env.step + env.start;
         double[] head = within(beats, Double.NEGATIVE_INFINITY, EDGE_SEC, true), tail = within(beats, end - EDGE_SEC, Double.POSITIVE_INFINITY, true);
@@ -519,9 +531,11 @@ public final class AppleAnalysis {
         public String why;
     }
 
-    /** One of Apple's song rows, for the track matcher. */
-    private static final class Row extends TrackMatcher.Candidate {
-        String isrc;
+    /** Apple's rows a lookup found, and the one it picked. */
+    private static final class Found {
+        List<TrackMatcher.Candidate> rows;
+        boolean byIsrc;
+        TrackMatcher.Candidate pick;
     }
 
     /**
@@ -545,29 +559,29 @@ public final class AppleAnalysis {
                 return ans;
             }
         }
-        Row row;
+        // not kept: the queue may not have given the song's title yet (the extension's appleAnalysisOf)
+        if (blank(title) && blank(isrc)) {
+            ans.why = "no title to look for";
+            return ans;
+        }
+        TrackMatcher.Target target = target(title, artist, durationSec);
+        Found found;
         try {
-            row = findSong(title, artist, durationSec, isrc);
+            found = findSong(target, isrc);
         } catch (Throwable t) {
             ans.why = "Apple lookup failed: " + reason(t);
             return ans;
         }
-        if (row == null) return keep(videoId, ans, "not on Apple Music");
-        Map<String, Object> r;
+        if (found == null) return keep(videoId, ans, "not on Apple Music");
+        Map<String, Object> attrs;
         try {
-            r = catalog(STOREFRONT + "/audio-analysis?ids=" + enc(row.id));
+            attrs = analysisOf(found.pick.id);
         } catch (Throwable t) {
             ans.why = "Apple analysis request failed: " + reason(t);
             return ans;
         }
-        Map<String, Object> attrs = null;
-        for (Map<String, Object> d : list(r.get("data")))
-            if (row.id.equals(String.valueOf(d.get("id"))) && d.get("attributes") instanceof Map) attrs = map(d.get("attributes"));
-        if (attrs == null) return keep(videoId, ans, "Apple has no analysis for " + row.id);
-        Song s = new Song();
-        s.id = row.id;
-        s.durationSec = row.durationSec == null ? Double.NaN : row.durationSec;
-        s.attrs = Attrs.of(attrs);
+        if (attrs == null) return keep(videoId, ans, "Apple has no analysis for " + found.pick.id);
+        Song s = song(videoId, found.pick, attrs, found, target);
         synchronized (answers) {
             answers.put(videoId, s);
         }
@@ -575,22 +589,112 @@ public final class AppleAnalysis {
         return ans;
     }
 
-    /** A song's Apple answer from an earlier lookup, without asking Apple (null: none kept). */
-    public static Song kept(String videoId) {
+    private static Song song(String videoId, TrackMatcher.Candidate row, Map<String, Object> attrs, Found found, TrackMatcher.Target target) {
+        Song s = new Song();
+        s.id = row.id;
+        s.durationSec = row.durationSec == null ? Double.NaN : row.durationSec;
+        s.attrs = Attrs.of(attrs);
+        s.videoId = videoId;
+        s.rows = found.rows;
+        s.byIsrc = found.byIsrc;
+        s.target = target;
+        return s;
+    }
+
+    /** Apple's analysis attributes of song [id], or null when Apple has none; throws on a network failure. */
+    private static Map<String, Object> analysisOf(String id) throws Exception {
+        Map<String, Object> r = catalog(STOREFRONT + "/audio-analysis?ids=" + enc(id));
+        Map<String, Object> attrs = null;
+        for (Map<String, Object> d : list(r.get("data")))
+            if (id.equals(String.valueOf(d.get("id"))) && d.get("attributes") instanceof Map) attrs = map(d.get("attributes"));
+        return attrs;
+    }
+
+    /**
+     * Rule 2 again with our copy's real length, once its check refused "another length": a song not
+     * playing is looked up with no length, and the matcher may have picked another cut (a radio edit,
+     * a video). Another of the rows the lookup found, within the length rule, with its analysis; null:
+     * none (then the refusal stands). Kept for the video id in its place. Never throws.
+     */
+    static Song otherLength(Song song, double durationSec) {
+        if (song == null || song.rows == null || song.rows.size() < 2 || song.target == null || !finite(durationSec)) return null;
+        TrackMatcher.Target t = song.target.copy();
+        t.durationSec = durationSec;
+        TrackMatcher.Candidate row = pick(song.rows, song.byIsrc, t);
+        if (row == null || row.id.equals(song.id) || !(Math.abs(length(row) - durationSec) <= MAX_DURATION_GAP_SEC)) return null;
+        Map<String, Object> attrs;
+        try {
+            attrs = analysisOf(row.id);
+        } catch (Throwable e) {
+            return null;
+        }
+        if (attrs == null) return null;
+        Found f = new Found();
+        f.rows = song.rows;
+        f.byIsrc = song.byIsrc;
+        Song s = song(song.videoId, row, attrs, f, song.target);
+        if (song.videoId != null)
+            synchronized (answers) {
+                answers.put(song.videoId, s);
+            }
+        return s;
+    }
+
+    private static boolean blank(String s) {
+        return s == null || s.trim().isEmpty();
+    }
+
+    private static TrackMatcher.Target target(String title, String artist, Double durationSec) {
+        TrackMatcher.Target t = new TrackMatcher.Target();
+        t.title = title == null ? "" : title;
+        t.artist = artist == null ? "" : artist;
+        t.album = "";
+        t.durationSec = durationSec;
+        return t;
+    }
+
+    /** A row's length, or NaN when Apple gives none. */
+    private static double length(TrackMatcher.Candidate row) {
+        return row.durationSec == null ? Double.NaN : row.durationSec;
+    }
+
+    /** ISRC rows: the closest in length (a row with no length last), else the first; search rows: the track matcher's pick. */
+    private static TrackMatcher.Candidate pick(List<TrackMatcher.Candidate> rows, boolean byIsrc, TrackMatcher.Target target) {
+        if (rows.isEmpty()) return null;
+        if (!byIsrc) return TrackMatcher.best(rows, target);
+        TrackMatcher.Candidate best = rows.get(0);
+        if (target.durationSec != null) {
+            double want = target.durationSec;
+            for (TrackMatcher.Candidate x : rows) if (gap(x, want) < gap(best, want)) best = x;
+        }
+        return best;
+    }
+
+    private static double gap(TrackMatcher.Candidate row, double want) {
+        double d = Math.abs(length(row) - want);
+        return Double.isNaN(d) ? Double.POSITIVE_INFINITY : d;
+    }
+
+    /** Forgets every answer (tests). */
+    static void forget() {
         synchronized (answers) {
-            Object o = answers.get(videoId);
-            return o instanceof Song ? (Song) o : null;
+            answers.clear();
         }
     }
 
     /**
-     * Best Mix's Apple source (best-mix.md rule 3): the answers Apple gave this session, with the
-     * setting on. The queue has no titles to search Apple with, so a song not looked up yet gets none.
+     * Best Mix's Apple source (best-mix.md rule 3), with the setting on: the song looked up on Apple
+     * by its queue title and artist (an answer from earlier comes from memory). Its misses are logged
+     * as Best Mix's, like the extension's appleAnalysisOf(id, true).
      */
-    static final BestMix.AppleSource BEST_MIX = videoId -> {
+    static final BestMix.AppleSource BEST_MIX = (videoId, title, artist) -> {
         if (!Automix.appleAnalysis()) return null;
-        Song s = kept(videoId);
-        if (s == null || s.attrs == null || s.attrs.raw == null || !(s.durationSec > 0)) return null;
+        Answer ans = lookup(videoId, title, artist, null, null);
+        Song s = ans.song;
+        if (s == null || s.attrs == null || s.attrs.raw == null || !(s.durationSec > 0)) {
+            Log.i(TAG, "Best Mix: no Apple Music analysis for " + videoId + " (" + (s == null ? ans.why : "Apple gives no length") + ")");
+            return null;
+        }
         return new BestMix.Apple(s.attrs.raw, s.durationSec);
     };
 
@@ -603,45 +707,43 @@ public final class AppleAnalysis {
     }
 
     /** ISRC first (of several, the closest in length), else a search the track matcher picks from. */
-    private static Row findSong(String title, String artist, Double durationSec, String isrc) throws Exception {
-        if (isrc != null && !isrc.trim().isEmpty()) {
+    private static Found findSong(TrackMatcher.Target target, String isrc) throws Exception {
+        if (!blank(isrc)) {
             Map<String, Object> r = catalog(STOREFRONT + "/songs?filter%5Bisrc%5D=" + enc(isrc.trim().toUpperCase(Locale.ROOT)));
-            List<Row> rows = rows(list(r.get("data")));
-            if (!rows.isEmpty()) {
-                Row best = rows.get(0);
-                if (durationSec != null)
-                    for (Row x : rows) if (Math.abs(x.durationSec - durationSec) < Math.abs(best.durationSec - durationSec)) best = x;
-                return best;
-            }
+            Found f = found(rows(list(r.get("data"))), true, target);
+            if (f != null) return f;
         }
-        if (title == null || title.trim().isEmpty()) return null;
-        String term = (title + " " + (artist == null ? "" : artist)).trim();
+        if (blank(target.title)) return null;
+        String term = (target.title + " " + target.artist).trim();
         Map<String, Object> r = catalog(STOREFRONT + "/search?term=" + enc(term) + "&types=songs&limit=10");
         Map<String, Object> results = map(r.get("results")), songs = results == null ? null : map(results.get("songs"));
-        List<Row> rows = rows(songs == null ? new ArrayList<>() : list(songs.get("data")));
-        if (rows.isEmpty()) return null;
-        TrackMatcher.Target target = new TrackMatcher.Target();
-        target.title = title;
-        target.artist = artist == null ? "" : artist;
-        target.album = "";
-        target.durationSec = durationSec;
-        return TrackMatcher.best(rows, target);
+        return found(rows(songs == null ? new ArrayList<>() : list(songs.get("data"))), false, target);
     }
 
-    private static List<Row> rows(List<Map<String, Object>> data) {
-        List<Row> out = new ArrayList<>();
+    private static Found found(List<TrackMatcher.Candidate> rows, boolean byIsrc, TrackMatcher.Target target) {
+        TrackMatcher.Candidate pick = pick(rows, byIsrc, target);
+        if (pick == null) return null;
+        Found f = new Found();
+        f.rows = rows;
+        f.byIsrc = byIsrc;
+        f.pick = pick;
+        return f;
+    }
+
+    private static List<TrackMatcher.Candidate> rows(List<Map<String, Object>> data) {
+        List<TrackMatcher.Candidate> out = new ArrayList<>();
         for (Map<String, Object> d : data) {
             Map<String, Object> a = map(d.get("attributes"));
             if (a == null || d.get("id") == null) continue;
-            Row r = new Row();
+            TrackMatcher.Candidate r = new TrackMatcher.Candidate();
             r.id = String.valueOf(d.get("id"));
             r.title = str(a.get("name"));
             r.artist = str(a.get("artistName"));
             r.album = str(a.get("albumName"));
+            // no length: unknown (NaN), so the length rule (rule 4) is left out rather than failed
             double ms = Json.num(a, "durationInMillis");
-            r.durationSec = Double.isNaN(ms) ? 0 : ms / 1000;
+            r.durationSec = ms > 0 ? ms / 1000 : Double.NaN;
             r.explicit = "explicit".equals(a.get("contentRating"));
-            r.isrc = str(a.get("isrc"));
             out.add(r);
         }
         return out;
@@ -673,12 +775,19 @@ public final class AppleAnalysis {
      */
     @SuppressWarnings("unchecked")
     private static Map<String, Object> catalog(String path) throws Exception {
-        Object parsed = Json.parse(String.valueOf(app.ayham.extension.music.features.AppleCanvas.catalog(path)));
+        Object parsed = Json.parse(String.valueOf(catalogSource.text(path)));
         if (!(parsed instanceof Map)) throw new IllegalStateException("not an object");
         return (Map<String, Object>) parsed;
     }
 
-    private static final Pattern STATUS = Pattern.compile("^http (\\d{3})\\b");
+    /** Apple's catalog answer at a path, as text (the tests answer in Apple's place). */
+    interface Catalog {
+        String text(String path) throws Exception;
+    }
+
+    static volatile Catalog catalogSource = path -> app.ayham.extension.music.features.AppleCanvas.catalogText(path);
+
+    private static final Pattern STATUS =Pattern.compile("^http (\\d{3})\\b");
 
     /** A failure's reason for the log: never a link (the catalog's errors name the address). */
     static String reason(Throwable t) {
@@ -696,11 +805,23 @@ public final class AppleAnalysis {
 
     /**
      * Rules 3-5 on a decoded song: true when Apple's analysis is now in [a] (its appleAnalysis set),
-     * false when refused (the models run). [why] gets the log's reason either way.
+     * false when refused (the models run). [why] gets the log's reason either way, and (why[1], when
+     * the check got that far) its peak and scores.
      */
     static boolean apply(Analysis a, Song song, float[] mono22, int length, double durationSec, List<double[]> vocalWindows, String[] why) {
-        Check check = checkOffset(song.attrs, onsetEnvelope(mono22, length, ENV_RATE), durationSec, song.durationSec);
+        Envelope env = onsetEnvelope(mono22, length, ENV_RATE);
+        Check check = checkOffset(song.attrs, env, durationSec, song.durationSec);
+        if (!check.ok && check.why != null && check.why.startsWith("another length")) {
+            // looked up with no length (not the playing song): another cut Apple has may be ours
+            Song other = otherLength(song, durationSec);
+            if (other != null) {
+                song = other;
+                check = checkOffset(song.attrs, env, durationSec, song.durationSec);
+            }
+        }
         why[0] = check.why;
+        if (why.length > 1 && !Double.isNaN(check.peakSec))
+            why[1] = String.format(Locale.US, "peak %.3f s, score %.3f, own %.3f", check.peakSec, check.peakScore, check.ownScore);
         if (!check.ok) return false;
         if (!into(a, song.attrs, check.offsetSec, durationSec, vocalWindows)) {
             why[0] = "Apple has no beat grid";
@@ -712,7 +833,6 @@ public final class AppleAnalysis {
         ref.why = check.why;
         a.appleAnalysis = ref;
         a.analysisVersion = VERSION;
-        Log.i(TAG, String.format(Locale.US, "Apple's offset check: peak %.3f s (score %.3f), own %.3f", check.peakSec, check.peakScore, check.ownScore));
         return true;
     }
 }

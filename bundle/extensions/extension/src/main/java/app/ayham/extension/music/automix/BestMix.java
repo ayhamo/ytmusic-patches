@@ -99,10 +99,11 @@ public final class BestMix {
     /**
      * Rule 3's second source: Apple's analysis of a song with no saved one, or null (not found, or
      * the setting "Use Apple Music's analysis" off). Called off the main thread, a few at a time; it
-     * may go to the network. No audio and no offset check: a summary needs no beat times.
+     * may go to the network. No audio and no offset check: a summary needs no beat times. [title] and
+     * [artist]: the queue's, to search Apple with (null when the queue gives none).
      */
     public interface AppleSource {
-        Apple find(String videoId) throws Exception;
+        Apple find(String videoId, String title, String artist) throws Exception;
     }
 
     /** The hook for Apple's analysis (set by AppleAnalysis); null: songs with no saved analysis get no summary. */
@@ -342,6 +343,18 @@ public final class BestMix {
         return HANDOFF;
     }
 
+    /**
+     * Rule 6's settings, the bench's (spotify-benchmark.md rule 5): Auto and the app's defaults
+     * (Classic, not key-aware, as Automix.settings reads with nothing set), not the user's, and
+     * without the mixes heard lately, so a queue scores the same on every press.
+     */
+    static Planner.Settings planSettings() {
+        Planner.Settings s = new Planner.Settings();
+        s.version = 2;
+        s.noHistory = true;
+        return s;
+    }
+
     /** Rule 6: the pair planned as the Spotify bench plans it (Auto, no override, playhead 30 s, earliest 34.5 s). */
     static double planCost(Planner.Settings s, String fromId, String toId, Analysis from, Analysis to) {
         return planned(Planner.plan(s, fromId, toId, from, to, from.durationSec, PLAN_POS, PLAN_EARLIEST, new Planner.Sung()));
@@ -561,5 +574,103 @@ public final class BestMix {
             out.add(new int[]{j, k});
         }
         return out;
+    }
+
+    /** One queue move {from, to} as YT's queue makes it. */
+    public interface Mover {
+        void move(int from, int to) throws Exception;
+    }
+
+    /**
+     * Rule 7: the moves made in turn, [before] run first: the undo is saved before the first move, so
+     * a move failing partway leaves Restore to put back what had moved. Answers how many were made.
+     */
+    public static int play(List<int[]> moves, Runnable before, Mover mover) throws Exception {
+        if (moves.isEmpty()) return 0;
+        if (before != null) before.run();
+        for (int[] m : moves) mover.move(m[0], m[1]);
+        return moves.size();
+    }
+
+    // ---- rule 1: Restore ----
+
+    /**
+     * What Restore puts back: the playing song, and the upcoming songs and queue entries as they were
+     * before Best Mix moved them. The entries are held weakly: YT drops them when the queue is replaced.
+     */
+    public static final class Undo {
+        public final String current;
+        public final List<String> ids;
+        private final List<java.lang.ref.WeakReference<Object>> entries = new ArrayList<>();
+
+        public Undo(String current, List<String> ids, List<?> upcoming) {
+            this.current = current;
+            this.ids = new ArrayList<>(ids);
+            for (Object o : upcoming) entries.add(new java.lang.ref.WeakReference<>(o));
+        }
+
+        /** Its entries YT still holds, in their old order. */
+        public List<Object> alive() {
+            List<Object> out = new ArrayList<>();
+            for (java.lang.ref.WeakReference<Object> r : entries) {
+                Object o = r.get();
+                if (o != null) out.add(o);
+            }
+            return out;
+        }
+    }
+
+    /** How many of [saved] are in [items], the same entries (by identity). */
+    public static int stillIn(List<?> items, List<?> saved) {
+        java.util.Set<Object> in = java.util.Collections.newSetFromMap(new java.util.IdentityHashMap<>());
+        in.addAll(items);
+        int n = 0;
+        for (Object o : saved) if (in.contains(o)) n++;
+        return n;
+    }
+
+    /**
+     * Rule 1: the undo for a sort about to move songs. A second sort keeps the first one's while any
+     * of its entries is still in the queue: Restore goes back to the order before Best Mix, not to
+     * the order the first sort made. A replaced queue starts a new one.
+     */
+    public static Undo undoFor(Undo kept, List<?> items, String current, List<String> ids, List<?> upcoming) {
+        if (kept != null && stillIn(items, kept.alive()) > 0) return kept;
+        return new Undo(current, ids, upcoming);
+    }
+
+    /** Restore's answer: the new upcoming order, or why not and whether the undo is spent. */
+    public static final class Restore {
+        public List<Object> want;
+        public String refused;
+        public boolean spent;
+    }
+
+    /**
+     * Rule 1: the undo's entries still coming up, back in their old order, the others (songs added
+     * since) after them as they are. Refused when none of its entries is in the queue any more (it
+     * was replaced: a new playlist, a radio) or none is still to come (they have played).
+     */
+    public static Restore restore(Undo u, List<?> items, List<?> upcoming) {
+        Restore r = new Restore();
+        List<Object> saved = u == null ? new ArrayList<>() : u.alive();
+        if (u == null || stillIn(items, saved) == 0) {
+            r.refused = u == null ? "nothing to restore" : "the queue was replaced";
+            r.spent = true;
+            return r;
+        }
+        if (stillIn(upcoming, saved) == 0) {
+            r.refused = "nothing to restore (the songs Best Mix moved have played)";
+            r.spent = true;
+            return r;
+        }
+        java.util.Set<Object> up = java.util.Collections.newSetFromMap(new java.util.IdentityHashMap<>());
+        up.addAll(upcoming);
+        List<Object> want = new ArrayList<>();
+        java.util.Set<Object> taken = java.util.Collections.newSetFromMap(new java.util.IdentityHashMap<>());
+        for (Object o : saved) if (up.contains(o) && taken.add(o)) want.add(o);
+        for (Object o : upcoming) if (!taken.contains(o)) want.add(o);
+        r.want = want;
+        return r;
     }
 }

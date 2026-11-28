@@ -229,6 +229,162 @@ public class AppleAnalysisTest {
         assertEquals("no web player token", AppleAnalysis.reason(new IllegalStateException("no web player token")));
     }
 
+    /** Rule 2's attributes as amp-api's audio-analysis gives them. */
+    @Test
+    public void attrsReadAppleShapedJson() {
+        Map<String, Object> m = (Map<String, Object>) Json.parse("{\"beats\":{\"beatsInMilliseconds\":[480.5,980,1480],"
+                + "\"barsInMilliseconds\":[480.5]},\"key\":{\"main\":{\"tonic\":\"F#\",\"mode\":\"minor\"},\"alternatives\":[]},"
+                + "\"vocalActivity\":[{\"startInMilliseconds\":1000,\"endInMilliseconds\":5000,\"strength\":\"high\"},"
+                + "{\"startInMilliseconds\":7000,\"endInMilliseconds\":9000}],\"bpm\":{\"main\":122.1}}");
+        AppleAnalysis.Attrs a = AppleAnalysis.Attrs.of(m);
+        assertEquals(3, a.beatsMs.length);
+        assertEquals(480.5, a.beatsMs[0], 1e-9);
+        assertEquals(1, a.barsMs.length);
+        assertEquals("F#", a.tonic);
+        assertEquals("minor", a.mode);
+        assertEquals(2, a.vocals.size());
+        assertEquals(1000, a.vocals.get(0).startMs, 0);
+        assertEquals(5000, a.vocals.get(0).endMs, 0);
+        assertEquals("high", a.vocals.get(0).strength);
+        assertNull(a.vocals.get(1).strength);
+        assertTrue(a.raw.containsKey("bpm"));
+        AppleAnalysis.Attrs none = AppleAnalysis.Attrs.of((Map<String, Object>) Json.parse("{}"));
+        assertEquals(0, none.beatsMs.length);
+        assertNull(none.tonic);
+        assertNull(none.vocals);
+    }
+
+    /** A silent copy scores 0 at every lag: refused, not "moved" by half a beat. */
+    @Test
+    public void silentCopyIsRefused() {
+        double[] beatsMs = new double[240];
+        for (int i = 0; i < beatsMs.length; i++) beatsMs[i] = 250 + i * 500;
+        AppleAnalysis.Attrs attrs = new AppleAnalysis.Attrs();
+        attrs.beatsMs = beatsMs;
+        AppleAnalysis.Envelope env = new AppleAnalysis.Envelope();
+        env.start = 0;
+        env.step = 0.01;
+        env.values = new float[12000];
+        AppleAnalysis.Check c = AppleAnalysis.checkOffset(attrs, env, 120, 120);
+        assertFalse(c.ok);
+        assertEquals("our copy has no onsets", c.why);
+    }
+
+    /** No length from Apple: the length rule is left out, not failed on a length of 0. */
+    @Test
+    public void unknownAppleLengthSkipsTheLengthRule() throws Exception {
+        Fake f = fake();
+        f.search = "{\"results\":{\"songs\":{\"data\":[" + row("11", "Blue Song", -1) + "]}}}";
+        AppleAnalysis.Answer ans = AppleAnalysis.lookup("vNaN", "Blue Song", "Some Band", null, null);
+        assertNotNull(ans.why, ans.song);
+        assertTrue(Double.isNaN(ans.song.durationSec));
+        double[] beatsMs = new double[240];
+        for (int i = 0; i < beatsMs.length; i++) beatsMs[i] = 250 + i * 500;
+        AppleAnalysis.Attrs attrs = new AppleAnalysis.Attrs();
+        attrs.beatsMs = beatsMs;
+        AppleAnalysis.Envelope env = new AppleAnalysis.Envelope();
+        env.start = 0;
+        env.step = 0.01;
+        env.values = new float[12000];
+        for (double ms : beatsMs) env.values[(int) Math.round(ms / 10)] = 5;
+        AppleAnalysis.Check c = AppleAnalysis.checkOffset(attrs, env, 120, ans.song.durationSec);
+        assertTrue(c.why, c.ok);
+    }
+
+    /** Rule 2's answers kept: a song with no title, or a network failure, is asked again next time. */
+    @Test
+    public void lookupKeepsOnlyDefiniteAnswers() throws Exception {
+        Fake f = fake();
+        AppleAnalysis.Answer a = AppleAnalysis.lookup("v1", null, null, null, null);
+        assertNull(a.song);
+        assertEquals("no title to look for", a.why);
+        assertEquals(0, f.calls);
+        f.search = "{\"results\":{\"songs\":{\"data\":[" + row("21", "Blue Song", 200000) + "]}}}";
+        assertNotNull(AppleAnalysis.lookup("v1", "Blue Song", "Some Band", null, null).song);
+
+        f.fail = true;
+        AppleAnalysis.Answer b = AppleAnalysis.lookup("v2", "Blue Song", "Some Band", null, null);
+        assertNull(b.song);
+        assertTrue(b.why, b.why.startsWith("Apple lookup failed"));
+        f.fail = false;
+        assertNotNull(AppleAnalysis.lookup("v2", "Blue Song", "Some Band", null, null).song);
+
+        // a definite miss is kept: not asked again
+        f.search = "{\"results\":{}}";
+        assertEquals("not on Apple Music", AppleAnalysis.lookup("v3", "Nothing", "Nobody", null, null).why);
+        int calls = f.calls;
+        f.search = "{\"results\":{\"songs\":{\"data\":[" + row("21", "Nothing", 200000) + "]}}}";
+        assertEquals("not on Apple Music", AppleAnalysis.lookup("v3", "Nothing", "Nobody", null, null).why);
+        assertEquals(calls, f.calls);
+    }
+
+    /** ISRC first: of several rows, the closest in length (one with no length last). */
+    @Test
+    public void isrcPicksTheClosestLength() throws Exception {
+        Fake f = fake();
+        f.isrc = "{\"data\":[" + row("31", "Blue Song", -1) + "," + row("32", "Blue Song", 230000) + "," + row("33", "Blue Song", 199000) + "]}";
+        AppleAnalysis.Answer a = AppleAnalysis.lookup("v4", "Blue Song", "Some Band", 200.0, " usabc1234567 ");
+        assertNotNull(a.why, a.song);
+        assertEquals("33", a.song.id);
+        assertTrue(f.paths.get(0).contains("filter%5Bisrc%5D=USABC1234567"));
+        assertFalse(String.join(" ", f.paths).contains("search"));
+    }
+
+    /** Looked up with no length, the wrong cut picked: chosen again with our copy's length. */
+    @Test
+    public void anotherLengthChoosesAgain() throws Exception {
+        Fake f = fake();
+        f.search = "{\"results\":{\"songs\":{\"data\":[" + row("41", "Blue Song", 200000) + "," + row("42", "Blue Song", 260000) + "]}}}";
+        AppleAnalysis.Song s = AppleAnalysis.lookup("v5", "Blue Song", "Some Band", null, null).song;
+        assertNotNull(s);
+        String otherId = s.id.equals("41") ? "42" : "41";
+        double ours = s.id.equals("41") ? 260.5 : 200.5;
+        AppleAnalysis.Song o = AppleAnalysis.otherLength(s, ours);
+        assertNotNull(o);
+        assertEquals(otherId, o.id);
+        assertEquals(otherId, AppleAnalysis.lookup("v5", "Blue Song", "Some Band", null, null).song.id);
+        // no row near our length: the refusal stands
+        assertNull(AppleAnalysis.otherLength(o, 400));
+    }
+
+    /** Apple's catalog, answered here: the search, the ISRC rows, the analysis of any id asked for. */
+    private static final class Fake implements AppleAnalysis.Catalog {
+        String search = "{\"results\":{}}", isrc = "{\"data\":[]}";
+        boolean fail;
+        int calls;
+        List<String> paths = new ArrayList<>();
+
+        @Override
+        public String text(String path) throws Exception {
+            calls++;
+            paths.add(path);
+            if (fail) throw new java.io.IOException("Unable to resolve host");
+            if (path.contains("/search?")) return search;
+            if (path.contains("/songs?")) return isrc;
+            String id = path.substring(path.indexOf("ids=") + 4);
+            return "{\"data\":[{\"id\":\"" + id + "\",\"attributes\":{\"beats\":{\"beatsInMilliseconds\":[500,1000]}}}]}";
+        }
+    }
+
+    private static Fake fake() {
+        AppleAnalysis.forget();
+        Fake f = new Fake();
+        AppleAnalysis.catalogSource = f;
+        return f;
+    }
+
+    @org.junit.After
+    public void realCatalog() {
+        AppleAnalysis.forget();
+        AppleAnalysis.catalogSource = path -> app.ayham.extension.music.features.AppleCanvas.catalogText(path);
+    }
+
+    /** A song row; ms < 0: no length. */
+    private static String row(String id, String name, long ms) {
+        return "{\"id\":\"" + id + "\",\"attributes\":{\"name\":\"" + name + "\",\"artistName\":\"Some Band\",\"albumName\":\"" + name
+                + "\"" + (ms >= 0 ? ",\"durationInMillis\":" + ms : "") + "}}";
+    }
+
     private static File specDir() {
         for (File d = new File("").getAbsoluteFile(); d != null; d = d.getParentFile()) {
             File s = new File(d, "spec/automix");

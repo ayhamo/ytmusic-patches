@@ -29,8 +29,34 @@ public final class MixOverride {
     public static final int LOOPING = 4;
     public static final String[] BEAT_MATCH = {"auto", "sync", "glide", "off"};
     public static final int[] BARS = {2, 4, 8, 16, 32};
-    /** Unlocked overrides kept (oldest saved first out); locked ones have a cap of their own. */
-    public static final int MAX_UNLOCKED = 300, MAX_LOCKED = 300;
+    /**
+     * Unlocked overrides kept (oldest saved first out); locked ones have a cap of their own. 500 each
+     * (editor.md §1; 300 until 2026-11-28, raised with the mix file's cap so a file of 500 mixes is kept whole).
+     */
+    public static final int MAX_UNLOCKED = 500, MAX_LOCKED = 500;
+
+    /** Why a lock of [key] is refused by the locked cap (editor.md §1, exact wording), or null. */
+    static String lockRefused(Map<String, MixOverride> saved, String key, MixOverride ov) {
+        MixOverride was = saved.get(key);
+        if (ov == null || !ov.lock || (was != null && was.lock)) return null;
+        int locked = 0;
+        for (MixOverride o : saved.values()) if (o.lock) locked++;
+        return locked >= MAX_LOCKED ? MAX_LOCKED + " pairs are locked already: unlock one first" : null;
+    }
+
+    /** Puts [ov] (null: removes the pair) as the newest, then lets the oldest unlocked go past MAX_UNLOCKED. */
+    static void keep(LinkedHashMap<String, MixOverride> saved, String key, MixOverride ov) {
+        saved.remove(key);
+        if (ov != null) saved.put(key, ov);
+        int unlocked = 0;
+        for (MixOverride o : saved.values()) if (!o.lock) unlocked++;
+        for (java.util.Iterator<MixOverride> it = saved.values().iterator(); unlocked > MAX_UNLOCKED && it.hasNext(); ) {
+            if (!it.next().lock) {
+                it.remove();
+                unlocked--;
+            }
+        }
+    }
 
     static final double CUT_DB = Planner.BASS_CUT_DB, LP_CLOSED = 400, HP_CLOSED = 1000, CUT_RAMP_SEC = 0.008;
 

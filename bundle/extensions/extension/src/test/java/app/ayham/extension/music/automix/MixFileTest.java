@@ -126,12 +126,44 @@ public class MixFileTest {
                 MixFile.read("{\"format\":\"vivi-mix\",\"version\":2,\"mixes\":[]}").refused);
         assertEquals("the mix file has no mixes", MixFile.read(file("")).refused);
         String one = mix(A, B, "{\"bars\":8}");
-        String many = String.join(",", Collections.nCopies(301, one));
-        assertEquals("the mix file has 301 mixes: 300 is the most", MixFile.read(file(many)).refused);
+        String many = String.join(",", Collections.nCopies(501, one));
+        assertEquals("the mix file has 501 mixes: 500 is the most", MixFile.read(file(many)).refused);
         // a BOM and unknown fields are fine
         MixFile.Read r = MixFile.read("\uFEFF" + "{\"format\":\"vivi-mix\",\"version\":1,\"by\":\"x\",\"mixes\":[" + one + "]}");
         assertNull(r.refused);
         assertEquals(1, r.mixes.size());
+    }
+
+    /** A video id of 11 characters, a different one for each n. */
+    private static String id(char side, int n) {
+        return String.format(java.util.Locale.ROOT, "%c%010d", side, n);
+    }
+
+    /** mix-file.md rule 1: up to 500 mixes (300 until 2026-11-28), each pair its own; 501 is refused whole. */
+    @Test
+    public void fiveHundredMixesImportAndTheFiveHundredAndFirstIsRefused() {
+        List<String> mixes = new ArrayList<>();
+        for (int i = 0; i < 501; i++) mixes.add(mix(id('a', i), id('b', i), "{\"bars\":8}"));
+        MixFile.Read r = MixFile.read(file(String.join(",", mixes.subList(0, 500))));
+        assertNull(r.refused);
+        assertEquals(500, r.mixes.size());
+        assertTrue(r.skipped.isEmpty());
+        assertEquals("the mix file has 501 mixes: 500 is the most", MixFile.read(file(String.join(",", mixes))).refused);
+    }
+
+    /**
+     * The 388 research mixes in one file (476 KB) read whole, the reason the cap went to 500. The file
+     * is the user's own (AYHAM_RESEARCH_MIXES, else its place on the PC): skipped where it isn't there.
+     */
+    @Test
+    public void theResearchMixesReadAsOneFile() throws Exception {
+        String env = System.getenv("AYHAM_RESEARCH_MIXES");
+        File f = new File(env != null ? env : "D:/Programs/Projects/YT Clients/research/spotify-mixes/all-mixes.mix.json");
+        Assume.assumeTrue("no research mix file here", f.isFile());
+        MixFile.Read r = MixFile.read(read(f));
+        assertNull(r.refused);
+        assertEquals(388, r.mixes.size() + r.skipped.size());
+        assertTrue("most mixes import: " + r.skipped, r.mixes.size() > 300);
     }
 
     @Test

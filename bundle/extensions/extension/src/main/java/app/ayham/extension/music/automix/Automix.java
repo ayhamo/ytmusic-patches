@@ -695,6 +695,35 @@ public final class Automix {
         return e == null || !e.running() ? null : e.m.inId;
     }
 
+    /** A mix is heard now (our decks took over): a loop mix holds YT's player paused meanwhile. */
+    public static boolean mixHeard() {
+        Engine e = engine;
+        return e != null && e.running() && e.tookOverOnce();
+    }
+
+    /**
+     * The overview's ■ (editor.md §14 rule 6) while a mix is heard: it stops as the listener's pause
+     * stops it (onPauseVideo), then YT's player pauses. A loop mix holds YT paused, so pausing YT
+     * alone would leave the loop playing. False when no mix is heard.
+     */
+    public static boolean pauseMix() {
+        Engine e = engine;
+        if (e == null || !e.running() || !e.tookOverOnce()) return false;
+        e.stopNow("paused");
+        Context c = context();
+        if (c != null) ytControls(c, t -> t.pause());
+        return true;
+    }
+
+    /** The overview's ▶ and ■ with no mix heard: YT's own play or pause, as the listener's press. */
+    public static void playerPlay(boolean play) {
+        Context c = context();
+        if (c != null) ytControls(c, t -> {
+            if (play) t.play();
+            else t.pause();
+        });
+    }
+
     /** True while a loop mix runs (takeover to handover): the lyric line holds, as the extension's. */
     public static boolean holdLyrics() {
         Engine e = engine;
@@ -776,26 +805,13 @@ public final class Automix {
         ov = MixOverride.normalize(ov);
         synchronized (Automix.class) {
             java.util.LinkedHashMap<String, MixOverride> m = overrides();
-            MixOverride was = m.get(pairKey);
-            if (ov != null && ov.lock && (was == null || !was.lock)) {
-                int locked = 0;
-                for (MixOverride o : m.values()) if (o.lock) locked++;
-                if (locked >= MixOverride.MAX_LOCKED) return MixOverride.MAX_LOCKED + " pairs are locked already: unlock one first"; // (editor.md §2, exact)
-            }
-            m.remove(pairKey);
+            String refused = MixOverride.lockRefused(m, pairKey, ov);
+            if (refused != null) return refused;
             if (ov != null) {
                 ov.engine = settings().version == 3 ? 3 : 2;
                 ov.savedAt = System.currentTimeMillis();
-                m.put(pairKey, ov);
             }
-            int unlocked = 0;
-            for (MixOverride o : m.values()) if (!o.lock) unlocked++;
-            for (java.util.Iterator<MixOverride> it = m.values().iterator(); unlocked > MixOverride.MAX_UNLOCKED && it.hasNext(); ) {
-                if (!it.next().lock) {
-                    it.remove();
-                    unlocked--;
-                }
-            }
+            MixOverride.keep(m, pairKey, ov);
             try {
                 java.util.Map<String, Object> o = new java.util.LinkedHashMap<>();
                 for (java.util.Map.Entry<String, MixOverride> e : m.entrySet()) o.put(e.getKey(), e.getValue().toJson());

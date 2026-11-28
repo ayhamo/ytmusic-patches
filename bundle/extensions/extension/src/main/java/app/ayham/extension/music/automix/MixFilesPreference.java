@@ -434,7 +434,7 @@ public class MixFilesPreference extends Preference {
             Uri uri = data != null ? data.getData() : null;
             if (a == null || p == null || resultCode != Activity.RESULT_OK || uri == null) return;
             android.content.ContentResolver cr = a.getContentResolver();
-            // the file read or written, and a mix file parsed, off the main thread (a cloud file, a 300-mix export)
+            // the file read or written, and a mix file parsed, off the main thread (a cloud file, a 500-mix export)
             if (requestCode == OPEN) {
                 new Thread(() -> {
                     String text = null, why = null;

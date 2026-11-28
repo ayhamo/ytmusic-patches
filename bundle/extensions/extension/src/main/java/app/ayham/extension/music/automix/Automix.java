@@ -53,7 +53,8 @@ public final class Automix {
     // Settings (Morphe's settings screen, its morphe_prefs file)
 
     static final String KEY_ENABLED = "ayham_automix_enabled", KEY_VERSION = "ayham_automix_version",
-            KEY_BARS = "ayham_automix_bars", KEY_KEY_AWARE = "ayham_automix_key_aware";
+            KEY_BARS = "ayham_automix_bars", KEY_KEY_AWARE = "ayham_automix_key_aware",
+            KEY_APPLE = "ayham_automix_apple_analysis";
 
     static SharedPreferences prefs(Context c) {
         return c.getSharedPreferences("morphe_prefs", Context.MODE_PRIVATE);
@@ -61,6 +62,11 @@ public final class Automix {
 
     static boolean enabled() {
         return app != null && prefs(app).getBoolean(KEY_ENABLED, true);
+    }
+
+    /** apple-analysis.md rule 1: "Use Apple Music's analysis", on by default; off, every song goes through our models. */
+    static boolean appleAnalysis() {
+        return app != null && prefs(app).getBoolean(KEY_APPLE, true);
     }
 
     static Planner.Settings settings() {

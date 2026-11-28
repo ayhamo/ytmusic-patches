@@ -531,11 +531,12 @@ public final class AppleAnalysis {
     /**
      * rule 5.8: our model's fields into [fromApple] where Apple gives none, Apple's kept everywhere
      * else. The key's three fields go together, so Apple's name is never paired with our Camelot.
-     * A field neither gives stays none. appleAnalysis stays: the grid is Apple's.
+     * A field neither gives stays none. appleAnalysis stays: the grid is Apple's. A song of
+     * [durationSec] 59 s or less gets no end beat track from ours (that is its opening's; Apple gives none).
      */
-    static void merge(Analysis ours, Analysis fromApple) {
+    static void merge(Analysis ours, Analysis fromApple, double durationSec) {
         if (fromApple.headBeats == null) fromApple.headBeats = ours.headBeats;
-        if (fromApple.tailBeats == null) fromApple.tailBeats = ours.tailBeats;
+        if (fromApple.tailBeats == null && durationSec > BEAT_WINDOW_SEC) fromApple.tailBeats = ours.tailBeats;
         if (fromApple.tailGrid == null && ours.tailGrid != null) {
             fromApple.tailGrid = ours.tailGrid;
             fromApple.tailGridKnown = true;

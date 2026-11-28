@@ -433,7 +433,7 @@ final class MixOverview {
             if (!v.isEnabled()) return;
             enable(bestChip, false);
             enable(restoreChip, false);
-            if (queueResult != null) queueResult.setText("Sorting…");
+            queueProgress("Sorting…");
             QueueOrder.bestMix(MixOverview::showQueueResult);
         });
         queue.addView(bestChip, chipLp(a));
@@ -442,10 +442,16 @@ final class MixOverview {
             if (!v.isEnabled()) return;
             enable(bestChip, false);
             enable(restoreChip, false);
+            queueProgress("Restoring…");
             QueueOrder.restore(MixOverview::showQueueResult);
         });
         queue.addView(restoreChip, chipLp(a));
         card.addView(queue);
+        // a line about a queue no longer playing (another song now, nothing to restore) is not shown again
+        if (!QueueOrder.busy() && lastQueueFor != null && !lastQueueFor.equals(Automix.currentId()) && !QueueOrder.canRestore()) {
+            lastQueueResult = QUEUE_HINT;
+            lastQueueFor = null;
+        }
         queueResult = text(a, lastQueueResult, 12, 0xB3FFFFFF, false);
         queueResult.setPadding(0, dp(a, 4), 0, 0);
         card.addView(queueResult);
@@ -573,10 +579,21 @@ final class MixOverview {
 
     /** The Queue row (best-mix.md): its chips, and the last sort's or restore's line (kept while the app runs). */
     private static TextView bestChip, restoreChip, queueResult;
-    private static String lastQueueResult = "Put the next songs (up to 50) in the order that mixes best.";
+    private static final String QUEUE_HINT = "Put the next songs (up to 50) in the order that mixes best.";
+    private static String lastQueueResult = QUEUE_HINT;
+    /** The song playing when the last line came (null: the hint). */
+    private static String lastQueueFor;
+
+    /** The line while a sort or restore runs, kept so the sheet opened again meanwhile shows it too. */
+    private static void queueProgress(String line) {
+        lastQueueResult = line;
+        lastQueueFor = null;
+        if (queueResult != null) queueResult.setText(line);
+    }
 
     private static void showQueueResult(String line) {
         lastQueueResult = line;
+        lastQueueFor = Automix.currentId();
         if (queueResult != null) queueResult.setText(line);
         showQueueChips();
     }

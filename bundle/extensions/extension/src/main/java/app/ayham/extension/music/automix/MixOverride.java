@@ -58,6 +58,30 @@ public final class MixOverride {
         }
     }
 
+    /**
+     * One pair's edit into [saved] as Automix.setOverride saves it (editor.md §1): normalized, a lock
+     * past MAX_LOCKED refused, stamped with [engine] and [now], kept (keep). Returns why it was
+     * refused, or null. Not stored: the caller writes [saved] once.
+     */
+    static String saveInto(LinkedHashMap<String, MixOverride> saved, String key, MixOverride ov, int engine, long now) {
+        ov = normalize(ov);
+        String refused = lockRefused(saved, key, ov);
+        if (refused != null) return refused;
+        if (ov != null) {
+            ov.engine = engine;
+            ov.savedAt = now;
+        }
+        keep(saved, key, ov);
+        return null;
+    }
+
+    /** Many pairs' edits into [saved] in order (a mix file's import): why each was refused, null where saved. */
+    static List<String> saveAllInto(LinkedHashMap<String, MixOverride> saved, List<String> keys, List<MixOverride> ovs, int engine, long now) {
+        List<String> why = new ArrayList<>(keys.size());
+        for (int i = 0; i < keys.size(); i++) why.add(saveInto(saved, keys.get(i), ovs.get(i), engine, now));
+        return why;
+    }
+
     static final double CUT_DB = Planner.BASS_CUT_DB, LP_CLOSED = 400, HP_CLOSED = 1000, CUT_RAMP_SEC = 0.008;
 
     /** null: Auto. */

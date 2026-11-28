@@ -32,20 +32,6 @@ public final class Waves {
     public static final class Wave {
         public final List<Seg> segs = new ArrayList<>();
 
-        /** Column i of the stretch holding song second t, as {low, mid, high}, or null. */
-        public boolean at(double t, float[] out) {
-            for (Seg s : segs) {
-                int i = (int) Math.floor((t - s.start) * FR);
-                if (i >= 0 && i < s.mid.length) {
-                    out[0] = s.low[i];
-                    out[1] = s.mid[i];
-                    out[2] = s.high[i];
-                    return true;
-                }
-            }
-            return false;
-        }
-
         /**
          * The loudest moment of each band from song second [from] to [to] and 50 ms each side, as
          * {low, mid, high} (editor.md §14 rule 11): a column drawn this way gives Spotify's solid

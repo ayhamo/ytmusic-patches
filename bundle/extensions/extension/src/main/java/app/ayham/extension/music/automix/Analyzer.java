@@ -184,7 +184,7 @@ final class Analyzer {
     }
 
     /** An analysis given up between stages: its song is neither playing nor next, and another waits. */
-    private static final class Superseded extends RuntimeException {
+    static final class Superseded extends RuntimeException {
         Superseded() {
             super(null, null, false, false);
         }
@@ -849,71 +849,24 @@ final class Analyzer {
         // apple-analysis.md rule 5.8: with Apple's analysis, our models still run for the fields it
         // gives none of (no usable key, too few beats for a beat track or the end grid, no vocals), into
         // a scratch analysis whose fields then fill only those gaps
-        boolean[] need = fromApple ? AppleAnalysis.missing(a, dur) : new boolean[]{true, true};
-        boolean needKey = !fromApple || a.keyName == null;
+        boolean[] need = need(a, fromApple, dur, !starts.isEmpty());
+        boolean needKey = need[2];
         if (fromApple && (need[0] || need[1] || needKey))
             Log.i(TAG, id + ": Apple's analysis gives no " + (needKey ? "key " : "") + (need[0] ? "beats " : "") + (need[1] ? "vocals " : "")
                     + "(rule 5.8): our models for those");
         Analysis m = fromApple ? blank(id, dur, a.contentEndSec) : a;
+        // rule 5.8's fill failing on Apple's analysis keeps Apple's fields (rule 7: never fails the song)
+        String fillFailed = null;
         if (need[0] || needKey) {
-            if (need[0]) {
-                // Beat This! over the opening and the end (59 s each)
-                stage(id, "finding the beats", 0.22f);
-                m.headBeats = Models.beats(c, monoSpan(d, 0, BEAT_WINDOW_SEC), d.monoRate, 0);
-                stage(id, "finding the beats", 0.52f);
-                if (dur > BEAT_WINDOW_SEC) {
-                    double from = dur - BEAT_WINDOW_SEC;
-                    m.tailBeats = Models.beats(c, monoSpan(d, from, dur), d.monoRate, from);
-                } else {
-                    m.tailBeats = m.headBeats;
-                }
-            }
-            tb = SystemClock.elapsedRealtime() - tb;
-
-            // BitChord's native analyser: the key (and the grid when Beat This! finds none)
-            tn = SystemClock.elapsedRealtime();
-            double ar = TrackFeatures.nativeSampleRate();
-            stage(id, "finding the key", 0.82f);
-            JSONObject nat = new JSONObject(TrackFeatures.nativeAnalyze(resampleMono(d, ar), ar, dur));
-            tn = SystemClock.elapsedRealtime() - tn;
-            // the key the PC's way (analysis-cases.md "The key": Essentia's KeyExtractor on the whole song
-            // at 44.1 kHz); the native one only if that fails, with no confidence so the clash rule ignores it
-            String nativeKey = nat.optString("key", null);
-            EssentiaKey.Key found = null;
             try {
-                float[] m44 = resampleMono(d, EssentiaKey.SR);
-                found = EssentiaKey.of(m44, m44.length);
+                long[] t = models(c, id, d, dur, m, need[0], needKey);
+                tb = t[0] - tb;
+                tn = t[1];
             } catch (Throwable t) {
-                Log.w(TAG, id + ": key failed", t);
+                fillFailed = failedQuietly(t, fromApple, fillFailed);
+                m = blank(id, dur, a.contentEndSec);
+                tb = SystemClock.elapsedRealtime() - tb;
             }
-            if (found != null && BeatGrid.camelot(found.name, m)) {
-                m.keyName = found.name;
-                m.keyConfidence = Math.max(0, found.strength);
-            } else if (BeatGrid.camelot(nativeKey, m)) {
-                m.keyName = nativeKey;
-                m.keyConfidence = 0;
-            }
-            Log.i(TAG, String.format(Locale.US, "%s: key %s (strength %.2f); native analyser said %s (gap %.3f)", id,
-                    m.keyName, m.keyConfidence, nativeKey, nat.optDouble("keyConfidence", 0)));
-            Analysis.LocalGrid nativeGrid = null;
-            double nb = nat.optDouble("bpm", 0), ni = nat.optDouble("beatInterval", 0), nf = nat.optDouble("firstBeat", Double.NaN);
-            if (nb > 0 && ni > 0 && !Double.isNaN(nf)) {
-                nativeGrid = new Analysis.LocalGrid();
-                nativeGrid.beatIntervalSec = BeatGrid.normalizeInterval(ni);
-                nativeGrid.bpm = 60 / nativeGrid.beatIntervalSec;
-                nativeGrid.firstDownbeatSec = nf;
-                nativeGrid.gridConfidence = Math.max(0, Math.min(1, (nat.optDouble("beatConfidence", 0) - 0.35) / 0.6));
-            }
-            Analysis.LocalGrid head = m.headBeats != null ? BeatGrid.localGrid(m.headBeats) : nativeGrid;
-            if (head != null) {
-                m.bpm = head.bpm;
-                m.beatIntervalSec = head.beatIntervalSec;
-                m.firstDownbeatSec = head.firstDownbeatSec;
-                m.gridConfidence = head.gridConfidence;
-            }
-            m.tailGrid = m.tailBeats != null ? BeatGrid.localGrid(m.tailBeats) : nativeGrid;
-            // Apple's fields stay; ours fill only what it gives none of (the key's three together)
-            if (fromApple) AppleAnalysis.merge(m, a);
         } else {
             tb = SystemClock.elapsedRealtime() - tb;
         }
@@ -936,24 +889,34 @@ final class Analyzer {
                 a.chroma != null ? "yes" : "no", a.loudnessCurve != null ? a.loudnessCurve.values.length : 0, SystemClock.elapsedRealtime() - te));
         d.mono = null;
 
-        // the vocal mask over the opening (two windows) and the end (up to three); Apple's is in already
-        // when it gives vocal activity, else ours (rule 5.8)
+        // the vocal mask over the opening (two windows) and the end (up to three), into the scratch
+        // analysis when Apple's made it (rule 5.8: merged below where Apple gives no vocal activity)
         long tv = SystemClock.elapsedRealtime();
         if (need[1]) {
             stage(id, "finding the vocals", 0.85f);
             // gone when the settings' Clear ran meanwhile: failed, and asked again (not saved without its vocals)
             if (headPcm == null || tailPcm == null) throw new IOException("the decoded audio is gone");
-            for (double s : starts) {
-                Pcm p = s + W <= headPcm.end() ? headPcm : tailPcm;
-                if (s < p.start() - 1e-6 || s + W > p.end() + 1e-6) continue;
-                float[][] lr = p.read(s, s + W);
-                int n = (int) Math.floor(W * p.rate);
-                if (lr[0].length > n) lr = new float[][]{Arrays.copyOf(lr[0], n), Arrays.copyOf(lr[1], n)};
-                Analysis.VocalWindow w = Models.vocals(c, lr[0], lr[1], p.rate, s);
-                if (w != null) a.vocals.add(w);
+            try {
+                for (double s : starts) {
+                    Pcm p = s + W <= headPcm.end() ? headPcm : tailPcm;
+                    if (s < p.start() - 1e-6 || s + W > p.end() + 1e-6) continue;
+                    float[][] lr = p.read(s, s + W);
+                    int n = (int) Math.floor(W * p.rate);
+                    if (lr[0].length > n) lr = new float[][]{Arrays.copyOf(lr[0], n), Arrays.copyOf(lr[1], n)};
+                    Analysis.VocalWindow w = Models.vocals(c, lr[0], lr[1], p.rate, s);
+                    if (w != null) m.vocals.add(w);
+                }
+            } catch (Throwable t) {
+                fillFailed = failedQuietly(t, fromApple, fillFailed);
+                m.vocals.clear();
             }
         }
         tv = SystemClock.elapsedRealtime() - tv;
+        if (fromApple) {
+            // Apple's fields stay; ours fill only what it gives none of (the key's three together)
+            AppleAnalysis.merge(m, a, dur);
+            if (fillFailed != null) Log.w(TAG, id + ": our models failed for Apple's gaps (rule 5.8), Apple's fields kept: " + fillFailed);
+        }
         Analysis.barPhase(a);
         Log.i(TAG, String.format(Locale.US, "%s: %.1f s, %d Hz | grid %.2f BPM (conf %.2f) from %.2f s, end grid %s | key %s (%.2f) | "
                         + "intro ends %.1f, music ends %.2f | %d vocal windows | download %d ms, decode %d ms, %s %d ms, native %d ms, vocals %d ms",
@@ -962,6 +925,124 @@ final class Analyzer {
                 a.keyName, a.keyConfidence, a.introEndSec, a.contentEndSec, a.vocals.size(), tDl, tDec,
                 fromApple ? "Apple check" : "beats", tb, tn, tv));
         return a;
+    }
+
+    /**
+     * Our models into [m]: Beat This! over the opening and the end when [beats], the key when [key]
+     * (Essentia's on the whole song, the native analyser's if that fails). The native analyser runs
+     * for the key or for a grid where Beat This! found none. Answers {when the beats were done, the
+     * native analyser's ms}.
+     */
+    private static long[] models(Context c, String id, Decoded d, double dur, Analysis m, boolean beats, boolean key) throws Exception {
+        if (beats) {
+            // Beat This! over the opening and the end (59 s each)
+            stage(id, "finding the beats", 0.22f);
+            m.headBeats = Models.beats(c, monoSpan(d, 0, BEAT_WINDOW_SEC), d.monoRate, 0);
+            stage(id, "finding the beats", 0.52f);
+            if (dur > BEAT_WINDOW_SEC) {
+                double from = dur - BEAT_WINDOW_SEC;
+                m.tailBeats = Models.beats(c, monoSpan(d, from, dur), d.monoRate, from);
+            } else {
+                m.tailBeats = m.headBeats;
+            }
+        }
+        long beatsDone = SystemClock.elapsedRealtime();
+
+        // BitChord's native analyser: the key's fallback, and the grid when Beat This! finds none
+        long tn = 0;
+        JSONObject nat = null;
+        if (nativeRuns(key, beats, m)) {
+            tn = SystemClock.elapsedRealtime();
+            double ar = TrackFeatures.nativeSampleRate();
+            stage(id, "finding the key", 0.82f);
+            nat = new JSONObject(TrackFeatures.nativeAnalyze(resampleMono(d, ar), ar, dur));
+            tn = SystemClock.elapsedRealtime() - tn;
+        }
+        if (key) {
+            // the key the PC's way (analysis-cases.md "The key": Essentia's KeyExtractor on the whole song
+            // at 44.1 kHz); the native one only if that fails, with no confidence so the clash rule ignores it
+            String nativeKey = nat.optString("key", null);
+            EssentiaKey.Key found = null;
+            try {
+                float[] m44 = resampleMono(d, EssentiaKey.SR);
+                found = EssentiaKey.of(m44, m44.length);
+            } catch (Throwable t) {
+                Log.w(TAG, id + ": key failed", t);
+            }
+            if (found != null && BeatGrid.camelot(found.name, m)) {
+                m.keyName = found.name;
+                m.keyConfidence = Math.max(0, found.strength);
+            } else if (BeatGrid.camelot(nativeKey, m)) {
+                m.keyName = nativeKey;
+                m.keyConfidence = 0;
+            }
+            Log.i(TAG, String.format(Locale.US, "%s: key %s (strength %.2f); native analyser said %s (gap %.3f)", id,
+                    m.keyName, m.keyConfidence, nativeKey, nat.optDouble("keyConfidence", 0)));
+        }
+        // the grids, only when the beat model ran (a key-only run leaves Apple's alone)
+        Analysis.LocalGrid nativeGrid = null;
+        if (nat != null) {
+            double nb = nat.optDouble("bpm", 0), ni = nat.optDouble("beatInterval", 0), nf = nat.optDouble("firstBeat", Double.NaN);
+            if (nb > 0 && ni > 0 && !Double.isNaN(nf)) {
+                nativeGrid = new Analysis.LocalGrid();
+                nativeGrid.beatIntervalSec = BeatGrid.normalizeInterval(ni);
+                nativeGrid.bpm = 60 / nativeGrid.beatIntervalSec;
+                nativeGrid.firstDownbeatSec = nf;
+                nativeGrid.gridConfidence = Math.max(0, Math.min(1, (nat.optDouble("beatConfidence", 0) - 0.35) / 0.6));
+            }
+        }
+        grids(m, beats, nativeGrid);
+        return new long[]{beatsDone, tn};
+    }
+
+    /**
+     * apple-analysis.md rule 5.8: which of our models run, {beats, vocals, key}. All of them on our own
+     * analysis; on Apple's ([fromApple]) only those for the fields it gives none of. A song shorter than
+     * one vocal window ([vocalWindows] false) has no vocals for either to give: no vocal model then.
+     */
+    static boolean[] need(Analysis a, boolean fromApple, double dur, boolean vocalWindows) {
+        if (!fromApple) return new boolean[]{true, true, true};
+        boolean[] miss = AppleAnalysis.missing(a, dur);
+        return new boolean[]{miss[0], miss[1] && vocalWindows, a.keyName == null};
+    }
+
+    /**
+     * Rule 7 for rule 5.8's fill: our models failing on Apple's analysis ([fromApple]) are only noted,
+     * the first why kept ([failed] the one so far), and Apple's fields stay. On our own analysis, or
+     * an analysis given up (Superseded), the failure is thrown as it is.
+     */
+    static String failedQuietly(Throwable t, boolean fromApple, String failed) throws Exception {
+        if (!fromApple || t instanceof Superseded) {
+            if (t instanceof Exception) throw (Exception) t;
+            if (t instanceof Error) throw (Error) t;
+            throw new Exception(t);
+        }
+        return failed != null ? failed : reasonOf(t);
+    }
+
+    /**
+     * The native analyser runs for the key ([key]: its key is Essentia's fallback), or for a grid
+     * where Beat This! ran ([beats]) and found no beat track; not otherwise.
+     */
+    static boolean nativeRuns(boolean key, boolean beats, Analysis m) {
+        return key || (beats && (m.headBeats == null || m.tailBeats == null));
+    }
+
+    /**
+     * The grids into [m] when the beat model ran ([beats]): Beat This!'s, the native analyser's
+     * ([nativeGrid], may be null) where it found no beat track. A key-only run leaves them alone, so
+     * the native grid never fills a gap in Apple's.
+     */
+    static void grids(Analysis m, boolean beats, Analysis.LocalGrid nativeGrid) {
+        if (!beats) return;
+        Analysis.LocalGrid head = m.headBeats != null ? BeatGrid.localGrid(m.headBeats) : nativeGrid;
+        if (head != null) {
+            m.bpm = head.bpm;
+            m.beatIntervalSec = head.beatIntervalSec;
+            m.firstDownbeatSec = head.firstDownbeatSec;
+            m.gridConfidence = head.gridConfidence;
+        }
+        m.tailGrid = m.tailBeats != null ? BeatGrid.localGrid(m.tailBeats) : nativeGrid;
     }
 
     /** A fresh analysis with only what is known before the models. */

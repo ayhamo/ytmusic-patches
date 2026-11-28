@@ -51,9 +51,9 @@ public final class QueueOrder {
         return cur == null || cur.equals(u.current) || u.ids.contains(cur) || u.earlier.contains(cur);
     }
 
-    /** Rule 1: a mix is armed or playing; rewriting the queue now would change its next song or end it. */
-    private static boolean mixPlaying() {
-        return Automix.mixing();
+    /** Rule 1: a mix is being built, armed or playing; rewriting the queue now would change its next song or end it. */
+    static boolean mixPlaying() {
+        return Automix.mixAhead();
     }
 
     public static boolean busy() {
@@ -292,13 +292,13 @@ public final class QueueOrder {
                             int moved = write(j, now, reordered(now, order), () -> undo = BestMix.undoFor(undo, now.items, now.current, now.ids,
                                     now.upcoming, now.currentEntry, now.earlier));
                             if (moved > 0) {
-                                Automix.refreshQueue();
+                                Automix.refreshQueueNow();
                                 end.accept(BestMix.said(r) + ".");
                             } else end.accept(BestMix.ALREADY + ".");
                         } catch (Throwable t) {
                             if (!(t instanceof Refused)) Log.w(TAG, "Best Mix failed", t);
                             // a move made before the failure stays undoable (the undo was saved first)
-                            if (undo != null) Automix.refreshQueue();
+                            if (undo != null) Automix.refreshQueueNow();
                             end.accept("Not sorted: " + why(t) + ".");
                         }
                     })) end.accept(refused);
@@ -355,7 +355,7 @@ public final class QueueOrder {
                 } else {
                     int moved = write(j, s, r.want, null);
                     if (undo == u) undo = null;
-                    if (moved > 0) Automix.refreshQueue();
+                    if (moved > 0) Automix.refreshQueueNow();
                     line = moved > 0 ? "Best Mix: the queue is back in its old order." : "Best Mix: the queue is already in its old order.";
                 }
             } catch (Throwable t) {

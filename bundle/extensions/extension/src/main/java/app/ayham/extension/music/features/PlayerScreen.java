@@ -178,13 +178,25 @@ final class PlayerScreen {
         // the sheet rests a little lower than YT has it, so the art gets the room; its drop eases out
         // as it is pulled up, and it is YT's again by the time it is open
         int drop = 0;
-        if (down || sheet == null || !sheet.isShown() || sheetRest <= 0) {
+        // BitChord's landscape player (a phone on its side, a tablet): two columns, see landscape()
+        boolean land = LandscapeLayout.available(decor.getWidth(), decor.getHeight(), a.getResources().getDisplayMetrics().density);
+        if (down || land || sheet == null || !sheet.isShown() || sheetRest <= 0) {
             giveSheetBack();
         } else {
             float k = (sheetAt - (sheetRest - dp(a, SHEET_EASE_DP))) / (float) dp(a, SHEET_EASE_DP);
             drop = Math.round(dp(a, SHEET_DROP_DP) * Math.max(0f, Math.min(1f, k)));
             dropSheet(sheet, drop);
         }
+        if (land) {
+            FullArt.giveBack(); // its banner is the portrait art's
+            if (down || sheetOpen || song == null || controls == null || !landscape(a, decor, song, controls, chips, sheetAt)) {
+                giveLandBack(); // a video, the player collapsed or a sheet up: YT's own landscape player
+                for (int i = 0; i < overlay.getChildCount(); i++) overlay.getChildAt(i).setVisibility(View.INVISIBLE);
+                giveBack();
+            }
+            return;
+        }
+        giveLandBack(); // back upright: the landscape sizes and sides undone
         if (down || sheetOpen || art == null || song == null || controls == null || art.getHeight() == 0) {
             for (int i = 0; i < overlay.getChildCount(); i++) overlay.getChildAt(i).setVisibility(View.INVISIBLE);
             giveBack();
@@ -316,6 +328,240 @@ final class PlayerScreen {
         float want = cur + (screenY - top(v));
         if (Math.abs(want - cur) > 0.5f) v.setTranslationY(want);
         s[1] = want;
+    }
+
+    // ---- BitChord's landscape player (LandscapePlayer.kt) on YT's own views ----
+    //
+    // In landscape YT Music shows its video-style full-screen player (watch_fragment_container over
+    // the whole page); the portrait views are all still there under it, laid out at the window's
+    // width. As upright, YT's views are moved and ours drawn on top: YT's player shrinks to the
+    // left column's square art, and the title row, seek bar and transport, with our lyric line and
+    // volume row, make the right column. YT's chips row goes under the art, in BitChord's row of
+    // lyrics / output / queue (the right column has no room for it on a phone on its side).
+
+    /** YT's views sized for landscape: their own layout {width, height}, given back. */
+    private static final Map<View, int[]> landSized = new java.util.HashMap<>();
+    /** YT's views moved sideways: {YT's translationX, ours}. */
+    private static final Map<View, float[]> landMovedX = new java.util.HashMap<>();
+    /** Our own pieces' upright frame: {width, leftMargin, rightMargin}, given back. */
+    private static final Map<View, int[]> landFramed = new java.util.HashMap<>();
+    /** Our sleeve in the left column, showing YT's cover (YT's player is off the window meanwhile). */
+    static android.widget.ImageView landArt;
+    private static android.graphics.drawable.Drawable landCover;
+    private static int landArtCorner = -1;
+    private static boolean landOn, landLogged;
+
+    private static int left(View v) {
+        int[] at = new int[2];
+        v.getLocationOnScreen(at);
+        return at[0];
+    }
+
+    /** One of YT's views at its layout size {w, h} (-1: as YT has it); YT's own given back on [giveLandBack]. */
+    private static void sizeTo(View v, int w, int h) {
+        ViewGroup.LayoutParams lp = v.getLayoutParams();
+        if (lp == null) return;
+        if (!landSized.containsKey(v)) landSized.put(v, new int[]{lp.width, lp.height});
+        boolean changed = false;
+        if (w >= 0 && lp.width != w) {
+            lp.width = w;
+            changed = true;
+        }
+        if (h >= 0 && lp.height != h) {
+            lp.height = h;
+            changed = true;
+        }
+        if (changed) v.setLayoutParams(lp);
+    }
+
+    /** Draw one of YT's views with its left at screenX (as [place] does its top). */
+    private static void moveX(View v, int screenX) {
+        float cur = v.getTranslationX();
+        float[] s = landMovedX.get(v);
+        if (s == null || Math.abs(cur - s[1]) > 0.5f) {
+            s = new float[]{cur, cur};
+            landMovedX.put(v, s);
+        }
+        float want = cur + (screenX - left(v));
+        if (Math.abs(want - cur) > 0.5f) v.setTranslationX(want);
+        s[1] = want;
+    }
+
+    /** One of our overlay's pieces [x] from the overlay's left, [w] wide. */
+    private static void frame(View v, int x, int w) {
+        FrameLayout.LayoutParams lp = (FrameLayout.LayoutParams) v.getLayoutParams();
+        if (!landFramed.containsKey(v)) landFramed.put(v, new int[]{lp.width, lp.leftMargin, lp.rightMargin});
+        if (lp.width == w && lp.leftMargin == x && lp.rightMargin == 0) return;
+        lp.width = w;
+        lp.leftMargin = x;
+        lp.rightMargin = 0;
+        v.setLayoutParams(lp);
+    }
+
+    /** The landscape layout on YT's views; false when its views aren't there (YT's own given back then). */
+    private static boolean landscape(Activity a, View decor, View song, View controls, View chips, int sheetAt) {
+        View watch = decor.findViewById(id(a, "watch_fragment_container"));
+        if (watch == null || !watch.isShown() || watch.getWidth() == 0) return false;
+        float density = a.getResources().getDisplayMetrics().density;
+        int w = decor.getWidth(), h = decor.getHeight();
+        int il = 0, ir = 0, ib = 0;
+        android.view.WindowInsets wi = decor.getRootWindowInsets();
+        if (wi != null) {
+            il = wi.getSystemWindowInsetLeft();
+            ir = wi.getSystemWindowInsetRight();
+            ib = wi.getSystemWindowInsetBottom();
+        }
+        // the content starts under the page's top bar (collapse, song/video, cast, ⋮), which is where
+        // BitChord has its 24dp handle strip, and ends above the Up next sheet's handle
+        View cast = decor.findViewById(id(a, "cast_button_container"));
+        int barBottom = cast != null && cast.isShown() ? top(cast) + cast.getHeight() : dp(a, 72);
+        int it = Math.max(0, barBottom - dp(a, 24));
+        ib = Math.max(ib, h - sheetAt);
+        int hChips = chips == null || !chips.isShown() ? 0 : chips.getHeight();
+        LandscapeLayout.Spec s = LandscapeLayout.of(w, h, density, il, it, ir, ib,
+                song.getHeight(), dp(a, 32), controls.getHeight(), 0, dp(a, 32), 0, hChips);
+        landOn = true;
+
+        // the art: YT's player is a full-window view its WatchWhileLayout sizes itself (it ignores
+        // layout params), and scaled down its bounds would still take the right column's taps; so it
+        // goes off the window's right edge, and our square sleeve with BitChord's 10dp corners shows
+        // its cover. A video plays in YT's own full-screen player: no art to show then.
+        android.widget.ImageView thumb = watch.findViewById(id(a, "player_thumbnail")) instanceof android.widget.ImageView
+                ? (android.widget.ImageView) watch.findViewById(id(a, "player_thumbnail")) : null;
+        android.graphics.drawable.Drawable cover = thumb == null || thumb.getVisibility() != View.VISIBLE ? null : thumb.getDrawable();
+        if (cover == null || cover.getConstantState() == null) return false;
+        moveX(watch, w);
+        if (landArt == null) {
+            landArt = new android.widget.ImageView(a);
+            landArt.setScaleType(android.widget.ImageView.ScaleType.CENTER_CROP);
+            landArt.setClipToOutline(true);
+        }
+        if (landArt.getParent() != overlay) {
+            if (landArt.getParent() instanceof ViewGroup) ((ViewGroup) landArt.getParent()).removeView(landArt);
+            overlay.addView(landArt, 0, new FrameLayout.LayoutParams(s.artSize, s.artSize));
+        }
+        if (cover != landCover) {
+            landCover = cover;
+            landArt.setImageDrawable(cover.getConstantState().newDrawable(a.getResources()));
+        }
+        if (landArtCorner != s.artCorner) {
+            final int r = landArtCorner = s.artCorner;
+            landArt.setOutlineProvider(new android.view.ViewOutlineProvider() {
+                @Override
+                public void getOutline(View v, android.graphics.Outline o) {
+                    o.setRoundRect(0, 0, v.getWidth(), v.getHeight(), r);
+                }
+            });
+        }
+
+        // the mesh behind both columns, from the top (no banner above it)
+        if (mesh.seam != 0 || mesh.bannerTop != 0 || mesh.e != 0) {
+            mesh.seam = 0;
+            mesh.bannerTop = 0;
+            mesh.e = 0;
+            mesh.invalidate();
+        }
+        ArtBackdrop.tick(a, decor, mesh);
+        catchArt(a, decor, song);
+
+        // the right column, BitChord's main pane: title row, lyric line, seek bar and transport, volume
+        int mw = s.mainR - s.mainL;
+        sizeTo(song, mw, -1);
+        moveX(song, s.mainL);
+        place(song, s.creditsY);
+        sizeTo(controls, mw, -1);
+        moveX(controls, s.mainL);
+        place(controls, s.scrubberY);
+        // YT's chips under the art, across the left column (they scroll, as upright)
+        if (hChips > 0) {
+            sizeTo(chips, s.leftR - s.leftL - 2 * s.gutter, -1);
+            moveX(chips, s.leftL + s.gutter);
+            place(chips, s.actionsTop);
+        }
+
+        int oy = top(overlay), ox = left(overlay);
+        for (int i = 0; i < overlay.getChildCount(); i++) overlay.getChildAt(i).setVisibility(View.VISIBLE);
+        FrameLayout.LayoutParams alp = (FrameLayout.LayoutParams) landArt.getLayoutParams();
+        if (alp.width != s.artSize || alp.height != s.artSize || alp.leftMargin != s.artL - ox || alp.topMargin != s.artT - oy) {
+            alp.width = alp.height = s.artSize;
+            alp.leftMargin = s.artL - ox;
+            alp.topMargin = s.artT - oy;
+            landArt.setLayoutParams(alp);
+        }
+        frame(lyricRow, s.mainL - ox, mw);
+        moveTo(lyricRow, s.lyricY - oy);
+        frame(volRow, s.mainL - ox, mw);
+        moveTo(volRow, s.volumeY - oy);
+        // the stats on the art's lower edge, as upright
+        frame(stats, s.artL - ox, s.artSize);
+        moveTo(stats, s.artT + s.artSize - dp(a, 10) - stats.getHeight() - oy);
+        // the star and "..." at the title row's end
+        int g = dp(a, 34);
+        View titleView = song.findViewById(id(a, "title"));
+        int songMid = top(song) + song.getHeight() / 2 - oy;
+        moveTo(more, songMid - g / 2f);
+        if (more.getTranslationX() != s.mainR - ox - g) more.setTranslationX(s.mainR - ox - g);
+        moveTo(star, songMid - g / 2f);
+        if (star.getTranslationX() != s.mainR - ox - 2 * g - dp(a, 8)) star.setTranslationX(s.mainR - ox - 2 * g - dp(a, 8));
+        int room = mw - 2 * g - dp(a, 18) - (titleView != null ? titleView.getLeft() : 0);
+        maxWidth(titleView, room);
+        maxWidth(song.findViewById(id(a, "artist")), room);
+        View bar = decor.findViewById(id(a, "time_bar"));
+        if (bar != null) {
+            frame(zone, left(bar) - ox, bar.getWidth());
+            moveTo(zone, top(bar) - oy);
+            zone.barH = bar.getHeight();
+            ViewGroup.LayoutParams lp = zone.getLayoutParams();
+            if (lp.height != bar.getHeight() + dp(a, 32)) {
+                lp.height = bar.getHeight() + dp(a, 32);
+                zone.setLayoutParams(lp);
+            }
+        }
+        tint(titleView, Color.WHITE);
+        tint(song.findViewById(id(a, "artist")), 0x8CFFFFFF);
+        whiteTimes(bar);
+        dimTopIcons(a, decor);
+        if (!landLogged) {
+            landLogged = true;
+            Log.i(TAG, "landscape: " + w + "x" + h + (s.compact ? " compact" : "") + ", art " + s.artSize + " at " + s.artL + "," + s.artT
+                    + ", main pane " + s.mainL + "-" + s.mainR + ", title " + s.creditsY + ", lyric " + s.lyricY + ", controls " + s.scrubberY
+                    + ", volume " + s.volumeY + ", chips " + s.actionsTop);
+        }
+        return true;
+    }
+
+    /** Upright again (or collapsed, a sheet, switched off): YT's sizes, sides and controls back, ours framed as upright. */
+    private static void giveLandBack() {
+        if (!landOn) return;
+        landOn = false;
+        landLogged = false;
+        for (Map.Entry<View, int[]> e : landSized.entrySet()) {
+            View v = e.getKey();
+            ViewGroup.LayoutParams lp = v == null ? null : v.getLayoutParams();
+            if (lp == null) continue;
+            lp.width = e.getValue()[0];
+            lp.height = e.getValue()[1];
+            v.setLayoutParams(lp);
+        }
+        landSized.clear();
+        for (Map.Entry<View, float[]> e : landMovedX.entrySet()) {
+            View v = e.getKey();
+            if (v != null && Math.abs(v.getTranslationX() - e.getValue()[1]) < 0.5f) v.setTranslationX(e.getValue()[0]);
+        }
+        landMovedX.clear();
+        for (Map.Entry<View, int[]> e : landFramed.entrySet()) {
+            FrameLayout.LayoutParams lp = (FrameLayout.LayoutParams) e.getKey().getLayoutParams();
+            lp.width = e.getValue()[0];
+            lp.leftMargin = e.getValue()[1];
+            lp.rightMargin = e.getValue()[2];
+            e.getKey().setLayoutParams(lp);
+        }
+        landFramed.clear();
+        if (star != null) star.setTranslationX(0);
+        if (more != null) more.setTranslationX(0);
+        if (landArt != null && landArt.getParent() instanceof ViewGroup) ((ViewGroup) landArt.getParent()).removeView(landArt);
+        landCover = null;
+        Log.i(TAG, "landscape layout given back");
     }
 
     private static void tint(View v, int color) {
@@ -746,7 +992,7 @@ final class PlayerScreen {
         if (key.equals(meshFor) || now < meshTry) return;
         meshTry = now + 1500;
         // The art card, without its edges (our own mesh shows beside it).
-        View card = decor.findViewById(id(a, "card_view_container"));
+        View card = landOn && landArt != null && landArt.isShown() ? landArt : decor.findViewById(id(a, "card_view_container"));
         if (card == null || !card.isShown()) card = decor.findViewById(id(a, "watch_fragment_container"));
         if (card == null || !card.isShown()) card = decor.findViewById(id(a, "player_view_pager_container"));
         if (card == null || card.getWidth() == 0) return;

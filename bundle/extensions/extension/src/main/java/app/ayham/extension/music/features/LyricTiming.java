@@ -50,6 +50,12 @@ final class LyricTiming {
     private static int[] chars;
     private static int total;
     private static long spanStart, spanEnd = -1, lastPos;
+    /** The word-timed line matched before the current one (the strip's outgoing line). */
+    private static String outShown;
+    private static long[] outStart, outEnd;
+    private static int[] outChars;
+    private static int outTotal;
+    private static long outSpanStart;
     private static boolean logged;
     private static Object missFor;
 
@@ -297,6 +303,16 @@ final class LyricTiming {
             Log.w(TAG, "word timings unreadable: the lyric line stays plain", t);
             return -1;
         }
+    }
+
+    /**
+     * The fill of the strip's outgoing line [shown] at the position [fill] read last: it keeps
+     * filling on the clock until its last word ends (lyrics.md §2.3), then -1 (drawn whole, settled),
+     * as when it isn't the line matched before or has no word timings.
+     */
+    static float outgoingFill(String shown) {
+        if (shown == null || outShown == null || !outShown.equals(shown)) return -1;
+        return LyricWords.finishing(outStart, outEnd, outChars, outTotal, shown.length(), outSpanStart, lastPos + FILL_LEAD_MS);
     }
 
     /**
@@ -709,6 +725,13 @@ final class LyricTiming {
 
     /** Finds the line on screen: the one at the position or a neighbour (the text can be a poll behind). */
     private static void match(Object lyr, String shown, long pos) throws Exception {
+        // the line going out keeps its words, so it can finish filling as it slides away (§2.3)
+        outShown = start != null ? forShown : null;
+        outStart = start;
+        outEnd = end;
+        outChars = chars;
+        outTotal = total;
+        outSpanStart = spanStart;
         forLyrics = lyr;
         forShown = shown;
         start = null;

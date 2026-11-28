@@ -702,18 +702,42 @@ public final class Automix {
     }
 
     /**
-     * The overview's ■ (editor.md §14 rule 6) while a mix is heard: it stops as the listener's pause
-     * stops it (onPauseVideo), then YT's player pauses. A loop mix holds YT paused, so pausing YT
-     * alone would leave the loop playing. False when no mix is heard.
+     * The overview's ■ (editor.md §14 rule 6) while a mix is heard: YT's player pauses, and the mix
+     * stops as the listener's pause stops it once YT's session reads paused (PAUSE_STOP_MS at most).
+     * Stopped first, the mix gave YT's still playing player its volume back, heard at full volume
+     * until YT's pause came through. A loop mix holds YT paused, so it stops at once (pausing YT
+     * alone would leave the loop playing). False when no mix is heard.
      */
     public static boolean pauseMix() {
         Engine e = engine;
         if (e == null || !e.running() || !e.tookOverOnce()) return false;
-        e.stopNow("paused");
         Context c = context();
-        if (c != null) ytControls(c, t -> t.pause());
+        if (c == null || e.loopHolding()) {
+            e.stopNow("paused");
+            if (c != null) ytControls(c, t -> t.pause());
+            return true;
+        }
+        long from = SystemClock.elapsedRealtime();
+        ytControls(c, t -> {
+            t.pause();
+            main.post(new Runnable() {
+                @Override
+                public void run() {
+                    if (engine != e || !e.running()) return;
+                    if (Features.ytSessionPaused() || SystemClock.elapsedRealtime() - from >= PAUSE_STOP_MS) e.stopNow("paused");
+                    else main.postDelayed(this, PAUSE_CHECK_MS);
+                }
+            });
+        });
+        // YT's session not reached: the mix stops all the same
+        main.postDelayed(() -> {
+            if (engine == e && e.running()) e.stopNow("paused");
+        }, PAUSE_STOP_MS + 500);
         return true;
     }
+
+    /** The longest the overview's ■ waits for YT's session to read paused before it stops the mix. */
+    static final long PAUSE_STOP_MS = 1500;
 
     /** The overview's ▶ and ■ with no mix heard: YT's own play or pause, as the listener's press. */
     public static void playerPlay(boolean play) {

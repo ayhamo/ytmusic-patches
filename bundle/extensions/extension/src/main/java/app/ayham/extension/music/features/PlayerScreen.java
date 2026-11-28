@@ -1472,7 +1472,9 @@ final class PlayerScreen {
             if (old != null) {
                 c.save();
                 c.translate(0, -0.35f * h * e);
-                drawLine(c, old, oldKind, -1, oldAlpha * (1 - e), top);
+                // a line moved off early while its last word is still sung keeps filling on the clock (lyrics.md §2.3)
+                float oldFill = oldKind == LINE ? LyricTiming.outgoingFill(old.getText().toString()) : -1;
+                drawLine(c, old, oldKind, oldFill, oldAlpha * (1 - e), top);
                 c.restore();
             }
             c.save();

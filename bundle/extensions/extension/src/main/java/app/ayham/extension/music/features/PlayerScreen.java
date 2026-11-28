@@ -138,8 +138,12 @@ final class PlayerScreen {
         View controls = decor.findViewById(id(a, "music_playback_controls"));
         View chips = decor.findViewById(id(a, "video_action_bar"));
         View sheet = decor.findViewById(id(a, "player_bottom_sheet"));
+        // BitChord's landscape player (a phone on its side, a tablet): two columns, see landscape()
+        boolean land = LandscapeLayout.available(decor.getWidth(), decor.getHeight(), a.getResources().getDisplayMetrics().density);
         // YT's Up next / Lyrics / Related sheet shrinks the art to a strip: the sheet owns the screen then
-        boolean sheetOpen = art != null && art.getHeight() > 0 && art.getHeight() < decor.getWidth() / 2;
+        // (upright only: on its side, opened there, YT leaves the art pager a 135 px strip anyway, and
+        // only the sheet's own place tells)
+        boolean sheetOpen = !land && art != null && art.getHeight() > 0 && art.getHeight() < decor.getWidth() / 2;
         // ...and the sheet starts rising before that: its handle leaves its resting place
         // (YT's own place: our drop taken out, or the drop would be learnt as YT's and add up)
         int sheetAt = sheet != null && sheet.isShown() ? top(sheet) - Math.round(ourDrop(sheet)) : decor.getHeight() - dp(a, 64);
@@ -178,8 +182,6 @@ final class PlayerScreen {
         // the sheet rests a little lower than YT has it, so the art gets the room; its drop eases out
         // as it is pulled up, and it is YT's again by the time it is open
         int drop = 0;
-        // BitChord's landscape player (a phone on its side, a tablet): two columns, see landscape()
-        boolean land = LandscapeLayout.available(decor.getWidth(), decor.getHeight(), a.getResources().getDisplayMetrics().density);
         if (down || land || sheet == null || !sheet.isShown() || sheetRest <= 0) {
             giveSheetBack();
         } else {
@@ -418,8 +420,9 @@ final class PlayerScreen {
         int it = Math.max(0, barBottom - dp(a, 24));
         ib = Math.max(ib, h - sheetAt);
         int hChips = chips == null || !chips.isShown() ? 0 : chips.getHeight();
+        // YT's chips go in the top bar (see below), so the left column is all sleeve: no actions row
         LandscapeLayout.Spec s = LandscapeLayout.of(w, h, density, il, it, ir, ib,
-                song.getHeight(), dp(a, 32), controls.getHeight(), 0, dp(a, 32), 0, hChips);
+                song.getHeight(), dp(a, 32), controls.getHeight(), 0, dp(a, 32), 0, 0);
         landOn = true;
 
         // the art: YT's player is a full-window view its WatchWhileLayout sizes itself (it ignores
@@ -466,17 +469,30 @@ final class PlayerScreen {
 
         // the right column, BitChord's main pane: title row, lyric line, seek bar and transport, volume
         int mw = s.mainR - s.mainL;
+        opaque(song);
+        opaque(controls);
+        if (chips != null) opaque(chips);
+        View topBar = decor.findViewById(id(a, "player_collapse_button"));
+        if (topBar != null) opaque(topBar);
         sizeTo(song, mw, -1);
         moveX(song, s.mainL);
         place(song, s.creditsY);
         sizeTo(controls, mw, -1);
         moveX(controls, s.mainL);
         place(controls, s.scrubberY);
-        // YT's chips under the art, across the left column (they scroll, as upright)
-        if (hChips > 0) {
-            sizeTo(chips, s.leftR - s.leftL - 2 * s.gutter, -1);
-            moveX(chips, s.leftL + s.gutter);
-            place(chips, s.actionsTop);
+        // YT's chips in the top bar, between the collapse arrow and the song/video switch, on its line
+        // (they scroll, as upright); under the sleeve they took a third of a phone's height from it
+        View collapse = decor.findViewById(id(a, "player_collapse_button"));
+        View pill = decor.findViewById(id(a, "audio_video_switch_toggle"));
+        if (hChips > 0 && collapse != null && collapse.isShown()) {
+            int from = left(collapse) + collapse.getWidth() + dp(a, 8);
+            int to = pill != null && pill.isShown() ? left(pill) - dp(a, 16) : w / 2 - dp(a, 80);
+            int mid = pill != null && pill.isShown() ? top(pill) + pill.getHeight() / 2 : top(collapse) + collapse.getHeight() / 2;
+            if (to - from > dp(a, 120)) {
+                sizeTo(chips, to - from, -1);
+                moveX(chips, from);
+                place(chips, mid - chips.getHeight() / 2);
+            }
         }
 
         int oy = top(overlay), ox = left(overlay);
@@ -530,6 +546,24 @@ final class PlayerScreen {
         return true;
     }
 
+    /** YT's views it left faded out, shown for landscape: {YT's alpha}, given back. */
+    private static final Map<View, Float> landFaded = new java.util.HashMap<>();
+
+    /**
+     * One of YT's views and its near parents drawn opaque. Opened on its side, YT keeps the
+     * portrait title row, controls and top bar at alpha 0 under its own full-screen player
+     * (rotated while open, they stay at 1); BitChord's layout is drawn on them, so they must show.
+     */
+    private static void opaque(View v) {
+        for (int i = 0; v != null && i < 3; i++) {
+            if (v.getAlpha() < 1f) {
+                if (!landFaded.containsKey(v)) landFaded.put(v, v.getAlpha());
+                v.setAlpha(1f);
+            }
+            v = v.getParent() instanceof View ? (View) v.getParent() : null;
+        }
+    }
+
     /** Upright again (or collapsed, a sheet, switched off): YT's sizes, sides and controls back, ours framed as upright. */
     private static void giveLandBack() {
         if (!landOn) return;
@@ -549,6 +583,14 @@ final class PlayerScreen {
             if (v != null && Math.abs(v.getTranslationX() - e.getValue()[1]) < 0.5f) v.setTranslationX(e.getValue()[0]);
         }
         landMovedX.clear();
+        // YT's alpha back while still on its side (collapsed, a video: its own player covers them),
+        // unless YT set one of its own since; upright they stay shown, as YT doesn't fade them in again
+        for (Map.Entry<View, Float> e : landFaded.entrySet()) {
+            View v = e.getKey();
+            if (v != null && v.getAlpha() == 1f && v.getResources().getConfiguration().orientation
+                    == android.content.res.Configuration.ORIENTATION_LANDSCAPE) v.setAlpha(e.getValue());
+        }
+        landFaded.clear();
         for (Map.Entry<View, int[]> e : landFramed.entrySet()) {
             FrameLayout.LayoutParams lp = (FrameLayout.LayoutParams) e.getKey().getLayoutParams();
             lp.width = e.getValue()[0];

@@ -191,6 +191,9 @@ final class PlayerScreen {
         }
         if (land) {
             FullArt.giveBack(); // its banner is the portrait art's
+            View wwl = decor.findViewById(id(a, "watch_while_layout"));
+            backToFullScreen(wwl); // the sheet opened on its side and closed again
+            hookSheetHandle(a, sheet);
             if (down || sheetOpen || song == null || controls == null || !landscape(a, decor, song, controls, chips, sheetAt)) {
                 giveLandBack(); // a video, the player collapsed or a sheet up: YT's own landscape player
                 for (int i = 0; i < overlay.getChildCount(); i++) overlay.getChildAt(i).setVisibility(View.INVISIBLE);
@@ -403,7 +406,10 @@ final class PlayerScreen {
     /** The landscape layout on YT's views; false when its views aren't there (YT's own given back then). */
     private static boolean landscape(Activity a, View decor, View song, View controls, View chips, int sheetAt) {
         View watch = decor.findViewById(id(a, "watch_fragment_container"));
-        if (watch == null || !watch.isShown() || watch.getWidth() == 0) return false;
+        // (in YT's upright states, while the sheet is opened on its side (openSheetOnSide), YT hides
+        // its player view: the cover is the art pager's then, and its thumbnail still holds it)
+        boolean upright = !"rya".equals(strategy(decor.findViewById(id(a, "watch_while_layout"))));
+        if (watch == null || (!upright && (!watch.isShown() || watch.getWidth() == 0))) return landWhy("no player view");
         float density = a.getResources().getDisplayMetrics().density;
         int w = decor.getWidth(), h = decor.getHeight();
         int il = 0, ir = 0, ib = 0;
@@ -431,8 +437,9 @@ final class PlayerScreen {
         // its cover. A video plays in YT's own full-screen player: no art to show then.
         android.widget.ImageView thumb = watch.findViewById(id(a, "player_thumbnail")) instanceof android.widget.ImageView
                 ? (android.widget.ImageView) watch.findViewById(id(a, "player_thumbnail")) : null;
-        android.graphics.drawable.Drawable cover = thumb == null || thumb.getVisibility() != View.VISIBLE ? null : thumb.getDrawable();
-        if (cover == null || cover.getConstantState() == null) return false;
+        android.graphics.drawable.Drawable cover = thumb == null || (thumb.getVisibility() != View.VISIBLE && !upright) ? null : thumb.getDrawable();
+        if (cover == null || cover.getConstantState() == null) return landWhy("no cover (a video?)");
+        landWhy(null);
         moveX(watch, w);
         if (landArt == null) {
             landArt = new android.widget.ImageView(a);
@@ -544,6 +551,140 @@ final class PlayerScreen {
                     + ", volume " + s.volumeY + ", chips " + s.actionsTop);
         }
         return true;
+    }
+
+    private static boolean portraitStatesFailed;
+    private static java.lang.ref.WeakReference<View> sheetHooked = new java.lang.ref.WeakReference<>(null);
+    private static String landWhyLogged;
+
+    /** Why the landscape layout is off, logged once per change; always false (null: it's on). */
+    private static boolean landWhy(String why) {
+        if (!java.util.Objects.equals(why, landWhyLogged)) {
+            landWhyLogged = why;
+            if (why != null) Log.i(TAG, "landscape layout off: " + why);
+        }
+        return false;
+    }
+
+    /** WatchWhileLayout's page strategy class (rya: phone on its side), or null. */
+    private static String strategy(View wwl) {
+        if (wwl == null) return null;
+        try {
+            Object s = wwl.getClass().getField("bF").get(wwl);
+            return s == null ? null : s.getClass().getName();
+        } catch (Throwable t) {
+            return null;
+        }
+    }
+
+    /**
+     * The Up next sheet opened on a phone on its side. There WatchWhileLayout has the landscape
+     * strategy (rya), whose only full page state is FULLSCREEN: YT vetoes the page's drags and its
+     * sheet ignores taps, so the sheet's handle under our layout did nothing. On a tap or a swipe up
+     * on it, the strategy is swapped for the upright one (rxz, same field b) and the page goes to
+     * MAXIMIZED_PLAYER_ADDITIONAL_VIEW (njo.e), YT's own open sheet. Only for the sheet: in the
+     * upright states YT lays its portrait page out at landscape size, so once the sheet is closed
+     * [backToFullScreen] gives YT its landscape strategy and FULLSCREEN back (9.30.53 names).
+     */
+    private static void openSheetOnSide(View wwl) {
+        if (wwl == null || portraitStatesFailed) return;
+        try {
+            Class<?> w = wwl.getClass();
+            java.lang.reflect.Field bF = w.getField("bF");
+            Object s = bF.get(wwl);
+            if (s == null || !"rya".equals(s.getClass().getName())) return;
+            ClassLoader cl = w.getClassLoader();
+            java.lang.reflect.Field b = Class.forName("ryc", false, cl).getDeclaredField("b");
+            b.setAccessible(true);
+            // YT builds it as new rxz(this, clje); rxz adds nothing to its base ryc and has no
+            // constructor of its own at run time, so ryc's (public, same arguments) when rxz has none
+            Object clje = b.get(s), upright = null;
+            for (String name : new String[]{"rxz", "ryc"}) {
+                for (java.lang.reflect.Constructor<?> c : Class.forName(name, true, cl).getDeclaredConstructors()) {
+                    Class<?>[] p = c.getParameterTypes();
+                    if (upright == null && p.length == 2 && p[0].isInstance(wwl) && p[1].isInstance(clje)) {
+                        c.setAccessible(true);
+                        upright = c.newInstance(wwl, clje);
+                    }
+                }
+                if (upright != null) break;
+            }
+            if (upright == null) throw new NoSuchMethodException("no (WatchWhileLayout, clje) constructor on rxz or ryc");
+            bF.set(wwl, upright);
+            Class.forName("rzm", false, cl).getMethod("k").invoke(upright);
+            Class<?> njo = Class.forName("njo", true, cl);
+            w.getMethod("L", njo).invoke(wwl, njo.getField("e").get(null));
+            wwl.requestLayout();
+            Log.i(TAG, "landscape: the Up next sheet opened (YT's upright states while it is open)");
+        } catch (Throwable t) {
+            portraitStatesFailed = true;
+            Log.w(TAG, "landscape: the sheet can't be opened on its side, YT's full-screen states kept", t);
+        }
+    }
+
+    /**
+     * On its side with YT's upright strategy (see [openSheetOnSide]) and the sheet no longer open
+     * or opening: YT's own strategy for the window (R()) and, with the page up, FULLSCREEN again.
+     */
+    private static void backToFullScreen(View wwl) {
+        if (wwl == null) return;
+        try {
+            Class<?> w = wwl.getClass();
+            Object s = w.getField("bF").get(wwl);
+            if (s == null || "rya".equals(s.getClass().getName())) return;
+            Class<?> njo = Class.forName("njo", true, w.getClassLoader());
+            Object state = w.getField("bu").get(wwl);
+            // the sheet open (e) or on its way (j) stays YT's; collapsed (a, b) needs only the strategy
+            if (state == njo.getField("e").get(null) || state == njo.getField("j").get(null)) return;
+            w.getMethod("R").invoke(wwl);
+            if (state == njo.getField("c").get(null) || state == njo.getField("d").get(null)) {
+                w.getMethod("L", njo).invoke(wwl, njo.getField("h").get(null));
+            }
+            wwl.requestLayout();
+            Log.i(TAG, "landscape: the sheet closed, YT's full-screen states back");
+        } catch (Throwable t) {
+            portraitStatesFailed = true;
+            Log.w(TAG, "landscape: YT's full-screen states could not be given back", t);
+        }
+    }
+
+    /**
+     * A tap or a swipe up on the sheet's handle on a phone on its side opens it ([openSheetOnSide]).
+     * The sheet's own children take its touches first, so a see-through catcher of ours lies over
+     * the sheet's parent, on top: it claims a touch only when it starts on the handle while our
+     * landscape layout is on and YT is in its full-screen states; every other touch passes through.
+     */
+    private static void hookSheetHandle(Activity a, View sheet) {
+        if (sheet == null || !(sheet.getParent() instanceof ViewGroup)) return;
+        ViewGroup parent = (ViewGroup) sheet.getParent();
+        View catcher = sheetHooked.get();
+        if (catcher != null && catcher.getParent() == parent) {
+            if (parent.getChildAt(parent.getChildCount() - 1) != catcher) catcher.bringToFront();
+            return;
+        }
+        if (catcher != null && catcher.getParent() instanceof ViewGroup) ((ViewGroup) catcher.getParent()).removeView(catcher);
+        catcher = new View(a);
+        sheetHooked = new java.lang.ref.WeakReference<>(catcher);
+        parent.addView(catcher, new ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        final java.lang.ref.WeakReference<View> sheetRef = new java.lang.ref.WeakReference<>(sheet);
+        final float[] down = new float[2];
+        final int slop = android.view.ViewConfiguration.get(a).getScaledTouchSlop();
+        catcher.setOnTouchListener((v, e) -> {
+            View root = v.getRootView();
+            View wwl = root == null ? null : root.findViewById(id(a, "watch_while_layout"));
+            View s = sheetRef.get();
+            if (e.getActionMasked() == android.view.MotionEvent.ACTION_DOWN) {
+                if (!landOn || s == null || !s.isShown() || !"rya".equals(strategy(wwl)) || e.getRawY() < top(s)) return false;
+                down[0] = e.getRawX();
+                down[1] = e.getRawY();
+                return true;
+            } else if (e.getActionMasked() == android.view.MotionEvent.ACTION_UP) {
+                float dx = e.getRawX() - down[0], dy = e.getRawY() - down[1];
+                boolean tap = Math.abs(dx) < slop && Math.abs(dy) < slop, up = dy < -3 * slop && Math.abs(dy) > Math.abs(dx);
+                if (tap || up) openSheetOnSide(wwl);
+            }
+            return true; // a touch it claimed on DOWN stays its own to the end
+        });
     }
 
     /** YT's views it left faded out, shown for landscape: {YT's alpha}, given back. */
@@ -1670,6 +1811,7 @@ final class PlayerScreen {
         private float alpha;
         /** The line going out: its own copy of the text's layout, kind, chevron and alpha. */
         private android.text.Layout old;
+        private String oldText = "";
         private int oldKind;
         private boolean oldChevron;
         private float oldAlpha, oldChevronX = -1, chevronX = -1;
@@ -1710,6 +1852,8 @@ final class PlayerScreen {
                 if (alpha > 0.01f) {
                     // a copy: TextView may reuse its own layout object for the new text
                     CharSequence was = getText();
+                    // its own words, for the fill: a cut line's layout text reads back with the "…"
+                    oldText = was.toString();
                     old = android.text.StaticLayout.Builder.obtain(was, 0, was.length(), new android.text.TextPaint(getPaint()), Math.max(1, l.getWidth()))
                             .setMaxLines(1).setEllipsize(TextUtils.TruncateAt.END).setIncludePad(false).build();
                 }
@@ -1761,7 +1905,7 @@ final class PlayerScreen {
                 c.save();
                 c.translate(0, -0.35f * h * e);
                 // a line moved off early while its last word is still sung keeps filling on the clock (lyrics.md §2.3)
-                float oldFill = oldKind == LINE ? LyricTiming.outgoingFill(old.getText().toString()) : -1;
+                float oldFill = oldKind == LINE ? LyricTiming.outgoingFill(oldText) : -1;
                 drawLine(c, old, oldKind, oldFill, oldAlpha * (1 - e), top);
                 c.restore();
             }

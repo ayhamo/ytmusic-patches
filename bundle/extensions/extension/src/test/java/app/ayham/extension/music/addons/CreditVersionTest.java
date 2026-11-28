@@ -34,4 +34,36 @@ public class CreditVersionTest {
         assertTrue(TrackMatcher.parseTitle("Dreams (Karaoke Kings Version)", "Stevie Lane, Karaoke Kings").versions.contains("karaoke"));
         assertTrue(!TrackMatcher.parseTitle("Dreams (Official Kings Version)", "Official Kings").versions.isEmpty());
     }
+
+    /** Scored against YouTube (M2): each name must also be on the YouTube side, accents folded (audit of 15fd97f). */
+    @Test
+    public void theNamesMustBeOnTheYouTubeSideToo() {
+        // YouTube: "Dream On Me (Official - Suzy)" by Lumen
+        String yt = "Dream On Me (Official - Suzy) Lumen";
+        assertTrue(TrackMatcher.parseTitle("Dream On Me (Suzy Version)", "Lumen, Suzy", yt).versions.isEmpty());
+        assertEquals(Collections.singleton("version"), TrackMatcher.parseTitle("Dream On Me (Baekhyun Version)", "Lumen, Baekhyun", yt).versions);
+        // folded on both sides
+        assertTrue(TrackMatcher.parseTitle("Halo (Beyonce Version)", "Beyoncé", "Halo Beyoncé").versions.isEmpty());
+        assertTrue(TrackMatcher.parseTitle("Halo (Beyoncé Version)", "Beyonce", "Halo Beyonce").versions.isEmpty());
+        // a YouTube side that names no one takes no credit version
+        assertEquals(Collections.singleton("version"), TrackMatcher.parseTitle("Halo (Beyonce Version)", "Beyonce", "Halo").versions);
+        // no YouTube side (a search query): not checked
+        assertTrue(TrackMatcher.parseTitle("Dream On Me (Baekhyun Version)", "Lumen, Baekhyun", null).versions.isEmpty());
+    }
+
+    /** M2 through score(): the row naming YouTube's singer is the song, another singer's is another release. */
+    @Test
+    public void scoringChecksTheYouTubeSide() {
+        TrackMatcher.Target t = new TrackMatcher.Target();
+        t.title = "Dream On Me (Official - Suzy)";
+        t.artist = "Lumen";
+        TrackMatcher.Candidate same = new TrackMatcher.Candidate();
+        same.title = "Dream On Me (Suzy Version)";
+        same.artist = "Lumen, Suzy";
+        TrackMatcher.Candidate other = new TrackMatcher.Candidate();
+        other.title = "Dream On Me (Baekhyun Version)";
+        other.artist = "Lumen, Baekhyun";
+        Integer a = TrackMatcher.score(same, t), b = TrackMatcher.score(other, t);
+        assertTrue(a != null && (b == null || a > b));
+    }
 }

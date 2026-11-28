@@ -39,12 +39,21 @@ public final class QueueOrder {
     private static volatile BestMix.Undo undo;
     private static volatile boolean busy;
 
-    /** Rule 1: Restore is offered while the queue Best Mix sorted still plays (the playing song is one of it). */
+    /**
+     * Rule 1: Restore is offered while the queue Best Mix sorted still plays (the playing song is one
+     * of it, also one before the sorted songs after going back) and not while a sort runs. Restore
+     * itself checks the rest on YT's queue: fewer than half of its songs left there, and it is dropped.
+     */
     public static boolean canRestore() {
         BestMix.Undo u = undo;
-        if (u == null || u.alive().isEmpty()) return false;
+        if (busy || u == null || u.alive().size() * 2 < u.size()) return false;
         String cur = Automix.currentId();
-        return cur == null || cur.equals(u.current) || u.ids.contains(cur);
+        return cur == null || cur.equals(u.current) || u.ids.contains(cur) || u.earlier.contains(cur);
+    }
+
+    /** Rule 1: a mix is armed or playing; rewriting the queue now would change its next song or end it. */
+    private static boolean mixPlaying() {
+        return Automix.mixing();
     }
 
     public static boolean busy() {
@@ -143,6 +152,9 @@ public final class QueueOrder {
         List<String> ids = new ArrayList<>(), titles = new ArrayList<>(), artists = new ArrayList<>();
         List<Object> upcoming = new ArrayList<>();
         String currentTitle, currentArtist;
+        /** The playing entry, and the ids of the songs up to it (for the undo: going back a song). */
+        Object currentEntry;
+        List<String> earlier = new ArrayList<>();
     }
 
     private static Snapshot snapshot(Jam j) throws Exception {
@@ -154,6 +166,8 @@ public final class QueueOrder {
         s.index = cur;
         s.items = Arrays.asList(items);
         s.current = j.id(items[cur]);
+        s.currentEntry = items[cur];
+        for (int i = 0; i <= cur; i++) s.earlier.add(j.id(items[i]));
         s.currentTitle = j.name(j.title, items[cur]);
         s.currentArtist = j.name(j.artist, items[cur]);
         for (int i = cur + 1; i < items.length; i++) {
@@ -219,6 +233,10 @@ public final class QueueOrder {
             done.accept("Not sorted: Best Mix is already sorting.");
             return;
         }
+        if (mixPlaying()) {
+            done.accept("Not sorted: a mix is playing.");
+            return;
+        }
         busy = true;
         Consumer<String> end = line -> main.post(() -> {
             busy = false;
@@ -269,7 +287,10 @@ public final class QueueOrder {
                             // the queue as it is now: songs added since the read stay after the sorted ones
                             Snapshot now = snapshot(j);
                             if (!q.current.equals(now.current)) throw new Refused("another song is playing now");
-                            int moved = write(j, now, reordered(now, order), () -> undo = BestMix.undoFor(undo, now.items, now.current, now.ids, now.upcoming));
+                            // a mix may have armed while the songs were sorted
+                            if (mixPlaying()) throw new Refused("a mix is playing");
+                            int moved = write(j, now, reordered(now, order), () -> undo = BestMix.undoFor(undo, now.items, now.current, now.ids,
+                                    now.upcoming, now.currentEntry, now.earlier));
                             if (moved > 0) {
                                 Automix.refreshQueue();
                                 end.accept(BestMix.said(r) + ".");
@@ -312,6 +333,10 @@ public final class QueueOrder {
         }
         if (busy) {
             done.accept("Not restored: Best Mix is sorting.");
+            return;
+        }
+        if (mixPlaying()) {
+            done.accept("Not restored: a mix is playing.");
             return;
         }
         busy = true;

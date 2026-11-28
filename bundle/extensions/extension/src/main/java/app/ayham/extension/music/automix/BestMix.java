@@ -28,6 +28,8 @@ public final class BestMix {
     static final double PLAY_OUT = 20, BEAT_MATCH = 9;
     static final int PLANS_PER_SONG = 3;
     static final int MAX_MOVE = 3;
+    /** Rule 4: a song after another copy of itself (the same video twice, or the playing song again). */
+    static final double SAME_SONG = 1000;
     /** Rule 6: the planner's answers as costs. */
     static final double CLEAN = 0, WARNED = 4, BRIDGE = 8, FADE = 12, HANDOFF = 20, FAILED = 40;
     static final double VOCAL_SUNG = 0.25, MIN_VOCAL_COVER_SEC = 10;
@@ -460,8 +462,14 @@ public final class BestMix {
         for (int i = MAX_SONGS; i < songs.size(); i++) order.add(i);
         r.order = new int[order.size()];
         for (int i = 0; i < r.order.length; i++) r.order[i] = order.get(i);
-        r.sorted = list.size();
+        // rule 8: N is the songs with a summary (the ones the sort could place), not every song looked at
+        r.sorted = withSummary;
         return r;
+    }
+
+    /** Rule 4: two copies of one song (the same video id); a song never follows another copy of itself. */
+    private static boolean same(Song a, Song b) {
+        return a != null && b != null && a.key != null && a.key.equals(b.key);
     }
 
     private static int[] sortRun(List<Integer> run, Song prev, List<Song> list, PlanPair planPair, Result stats) {
@@ -469,10 +477,13 @@ public final class BestMix {
         double[] start = new double[n];
         double[][] pair = new double[n][n];
         for (int i = 0; i < n; i++) {
-            Summary si = list.get(run.get(i)).summary;
-            start[i] = prev != null && prev.summary != null ? predict(prev.summary.tail, si.head) : 0;
-            for (int j = 0; j < n; j++)
-                pair[i][j] = i == j ? Double.POSITIVE_INFINITY : predict(si.tail, list.get(run.get(j)).summary.head);
+            Song a = list.get(run.get(i));
+            Summary si = a.summary;
+            start[i] = same(prev, a) ? SAME_SONG : prev != null && prev.summary != null ? predict(prev.summary.tail, si.head) : 0;
+            for (int j = 0; j < n; j++) {
+                Song b = list.get(run.get(j));
+                pair[i][j] = i == j ? Double.POSITIVE_INFINITY : same(a, b) ? SAME_SONG : predict(si.tail, b.summary.head);
+            }
         }
         int[] order = optimize(start, pair, null);
         if (planPair != null) {
@@ -484,7 +495,8 @@ public final class BestMix {
                 for (int k = 0; k < n; k++) {
                     int from = k > 0 ? order[k - 1] : -1, to = order[k];
                     Song fromSong = from < 0 ? prev : list.get(run.get(from)), toSong = list.get(run.get(to));
-                    if (done.containsKey(id(from, to)) || fromSong == null || !fromSong.plannable || !toSong.plannable) continue;
+                    // two copies of one song are never planned: the planner would mix a song into itself
+                    if (done.containsKey(id(from, to)) || fromSong == null || !fromSong.plannable || !toSong.plannable || same(fromSong, toSong)) continue;
                     pending.add(new int[]{from, to});
                 }
                 if (pending.isEmpty()) break;
@@ -601,12 +613,22 @@ public final class BestMix {
     public static final class Undo {
         public final String current;
         public final List<String> ids;
+        /** The ids of the queue's songs up to the playing one: going back a song still plays this queue. */
+        public final java.util.Set<String> earlier = new java.util.HashSet<>();
         private final List<java.lang.ref.WeakReference<Object>> entries = new ArrayList<>();
+        /** The playing song's entry: after going back a song it is upcoming, and leads the restored songs. */
+        private final java.lang.ref.WeakReference<Object> currentEntry;
 
         public Undo(String current, List<String> ids, List<?> upcoming) {
+            this(current, ids, upcoming, null, null);
+        }
+
+        public Undo(String current, List<String> ids, List<?> upcoming, Object currentEntry, java.util.Collection<String> earlier) {
             this.current = current;
             this.ids = new ArrayList<>(ids);
             for (Object o : upcoming) entries.add(new java.lang.ref.WeakReference<>(o));
+            this.currentEntry = currentEntry == null ? null : new java.lang.ref.WeakReference<>(currentEntry);
+            if (earlier != null) this.earlier.addAll(earlier);
         }
 
         /** Its entries YT still holds, in their old order. */
@@ -618,6 +640,24 @@ public final class BestMix {
             }
             return out;
         }
+
+        /** How many entries it saved (the songs it would move back). */
+        public int size() {
+            return entries.size();
+        }
+
+        /** The playing song's entry then, null when not kept or YT dropped it. */
+        public Object currentEntry() {
+            return currentEntry == null ? null : currentEntry.get();
+        }
+    }
+
+    /**
+     * Rule 1: the queue was replaced (a new playlist, a radio) once fewer than half of the songs the
+     * undo would move are still in it. A few left over (a song queued again by hand) don't keep it.
+     */
+    public static boolean replaced(Undo u, List<?> items) {
+        return u == null || stillIn(items, u.alive()) * 2 < u.size();
     }
 
     /** How many of [saved] are in [items], the same entries (by identity). */
@@ -630,13 +670,19 @@ public final class BestMix {
     }
 
     /**
-     * Rule 1: the undo for a sort about to move songs. A second sort keeps the first one's while any
-     * of its entries is still in the queue: Restore goes back to the order before Best Mix, not to
-     * the order the first sort made. A replaced queue starts a new one.
+     * Rule 1: the undo for a sort about to move songs. A second sort keeps the first one's while its
+     * queue has not been replaced: Restore goes back to the order before Best Mix, not to the order
+     * the first sort made. A replaced queue starts a new one.
      */
     public static Undo undoFor(Undo kept, List<?> items, String current, List<String> ids, List<?> upcoming) {
-        if (kept != null && stillIn(items, kept.alive()) > 0) return kept;
-        return new Undo(current, ids, upcoming);
+        return undoFor(kept, items, current, ids, upcoming, null, null);
+    }
+
+    /** As above, with the playing song's entry and the ids of the songs up to it (see Undo). */
+    public static Undo undoFor(Undo kept, List<?> items, String current, List<String> ids, List<?> upcoming,
+                               Object currentEntry, java.util.Collection<String> earlier) {
+        if (kept != null && kept.size() > 0 && !replaced(kept, items)) return kept;
+        return new Undo(current, ids, upcoming, currentEntry, earlier);
     }
 
     /** Restore's answer: the new upcoming order, or why not and whether the undo is spent. */
@@ -648,13 +694,15 @@ public final class BestMix {
 
     /**
      * Rule 1: the undo's entries still coming up, back in their old order, the others (songs added
-     * since) after them as they are. Refused when none of its entries is in the queue any more (it
-     * was replaced: a new playlist, a radio) or none is still to come (they have played).
+     * since) after them as they are. The song that played then leads them: after going back a song
+     * it is upcoming again, and is not left at the end. Refused when fewer than half of its entries
+     * are in the queue any more (it was replaced: a new playlist, a radio) or none is still to come
+     * (they have played).
      */
     public static Restore restore(Undo u, List<?> items, List<?> upcoming) {
         Restore r = new Restore();
         List<Object> saved = u == null ? new ArrayList<>() : u.alive();
-        if (u == null || stillIn(items, saved) == 0) {
+        if (u == null || replaced(u, items)) {
             r.refused = u == null ? "nothing to restore" : "the queue was replaced";
             r.spent = true;
             return r;
@@ -668,6 +716,8 @@ public final class BestMix {
         up.addAll(upcoming);
         List<Object> want = new ArrayList<>();
         java.util.Set<Object> taken = java.util.Collections.newSetFromMap(new java.util.IdentityHashMap<>());
+        Object played = u.currentEntry();
+        if (played != null && up.contains(played) && taken.add(played)) want.add(played);
         for (Object o : saved) if (up.contains(o) && taken.add(o)) want.add(o);
         for (Object o : upcoming) if (!taken.contains(o)) want.add(o);
         r.want = want;

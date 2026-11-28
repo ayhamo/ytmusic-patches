@@ -412,17 +412,18 @@ public final class AppleAnalysis {
         return g;
     }
 
-    /** rule 5.2: Apple's beats and bars over a window as a beat track (each bar on its nearest beat). */
+    /** rule 5.2: Apple's beats and bars over a window as a beat track (each bar on its nearest beat, within half a beat). */
     static Analysis.BeatSide track(double[] beats, double[] bars, double from, double to) {
         double[] b = within(beats, from, to, false);
         if (b.length < 8) return null;
         double ib = interval(b);
         Set<Double> downs = new LinkedHashSet<>();
         for (double bar : bars) {
-            if (bar < from - ib / 2 || bar > to + ib / 2) continue;
             double best = b[0];
             for (double t : b) if (Math.abs(t - bar) < Math.abs(best - bar)) best = t;
-            downs.add(best);
+            // a bar counts only when a beat of the window is within half a beat of it: one just
+            // outside the window would otherwise land on the edge beat as a false downbeat
+            if (Math.abs(best - bar) <= ib / 2) downs.add(best);
         }
         int regular = 0;
         for (int i = 1; i < b.length; i++) if (Math.abs(b[i] - b[i - 1] - ib) <= ib * 0.1) regular++;

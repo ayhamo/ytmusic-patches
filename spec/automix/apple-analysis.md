@@ -87,7 +87,8 @@ Functions on the PC: `onsetEnvelope`, `checkOffset`, `toAnalysis` in `src/automi
       `tailGrid`: the same, over the beats of the last 59 s (16 at least, else null).
    2. **The beat tracks** (`headBeats`, `tailBeats`): Apple's beats over the first 59 s and the last
       59 s (the beat model's two windows; no `tailBeats` for a song of 59 s or less), each bar moved
-      onto its nearest beat for `downbeats`; `bpm` 60 over the median gap; `confidence` 0.35 + 0.6 ×
+      onto its nearest beat for `downbeats` when that beat is within half a beat of it (a bar outside
+      the window is not moved onto its edge); `bpm` 60 over the median gap; `confidence` 0.35 + 0.6 ×
       the share of gaps within 10% of it, at most 0.95 (Orchard `apple.rs`).
    3. **Half or double tempo:** kept as Apple counts it, as analysis-cases.md "Half or full tempo"
       says for a beat model. (Apple counts 63 of the bench's songs at half Spotify's tempo, the PC's
@@ -104,9 +105,16 @@ Functions on the PC: `onsetEnvelope`, `checkOffset`, `toAnalysis` in `src/automi
       sub-bass, the chroma, the loudness curve, the energy curve and intro/outro.
    7. `appleAnalysis`: `{ id, offsetSec, why }`, the Apple song id, the offset of rule 4 and its step
       ("on Apple's times", "moved", "Apple's own times"). Absent: the app's own models made it.
+   8. **A field Apple doesn't give keeps ours** (the user, 2026-11-28). Where 1-5 give none (null or
+      missing: no usable key, too few beats for `tailGrid` or a beat track, no `vocalActivity`), the
+      field is our model's: the key is always measured; the beat model runs on the song's beat windows
+      when `headBeats`, or (a song over 59 s) `tailGrid` or `tailBeats`, is none; the vocal model on
+      its windows when `vocals` is none. The key's three fields (`keyName`, `camelot`,
+      `keyConfidence`) go together. A field none of them gives stays none (`tailBeats` of a song of
+      59 s or less). `appleAnalysis` is kept: the grid is Apple's.
 
 6. **[all] Saved like any analysis.** Under the song's video id, with the app's analysis version
-   plus `+apple1` (extension `bc8.v1+apple1`). A later change to rule 3, 4 or 5 raises that number,
+   plus `+apple2` (extension `bc8.v1+apple2`; `+apple1` before rule 5.8). A later change to rule 3, 4 or 5 raises that number,
    which redoes only the songs Apple's analysis made.
 
 7. **[all] Failures are quiet.** No token, no network, a song not found, no analysis, a refused

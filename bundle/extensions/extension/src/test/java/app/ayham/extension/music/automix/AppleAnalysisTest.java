@@ -173,12 +173,14 @@ public class AppleAnalysisTest {
             Map<String, Object> c = (Map<String, Object>) o, e = (Map<String, Object>) c.get("expect");
             String name = (String) c.get("name");
             Analysis ours = mergeSide((Map<String, Object>) all.get("ours-short".equals(c.get("ours")) ? "mergeOursShort" : "mergeOurs"));
+            // production's shape for a song of 59 s or less: its end beat track is its opening's (audit of 15fd97f)
+            if ("ours-short".equals(c.get("ours"))) ours.tailBeats = ours.headBeats;
             Analysis apple = mergeSide((Map<String, Object>) c.get("apple"));
             boolean[] miss = AppleAnalysis.missing(apple, Json.num(c, "durationSec"));
             Map<String, Object> want = (Map<String, Object>) e.get("missing");
             if (miss[0] != Boolean.TRUE.equals(want.get("beats")) || miss[1] != Boolean.TRUE.equals(want.get("vocals")))
                 fails.add(name + ": models that run beats " + miss[0] + ", vocals " + miss[1]);
-            AppleAnalysis.merge(ours, apple);
+            AppleAnalysis.merge(ours, apple, Json.num(c, "durationSec"));
             for (Map.Entry<String, Object> x : ((Map<String, Object>) e.get("fields")).entrySet()) {
                 Object got;
                 switch (x.getKey()) {

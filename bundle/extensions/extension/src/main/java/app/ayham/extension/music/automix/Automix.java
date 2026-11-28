@@ -695,6 +695,35 @@ public final class Automix {
         return e == null || !e.running() ? null : e.m.inId;
     }
 
+    /** A mix is heard now (our decks took over): a loop mix holds YT's player paused meanwhile. */
+    public static boolean mixHeard() {
+        Engine e = engine;
+        return e != null && e.running() && e.tookOverOnce();
+    }
+
+    /**
+     * The overview's ■ (editor.md §14 rule 6) while a mix is heard: it stops as the listener's pause
+     * stops it (onPauseVideo), then YT's player pauses. A loop mix holds YT paused, so pausing YT
+     * alone would leave the loop playing. False when no mix is heard.
+     */
+    public static boolean pauseMix() {
+        Engine e = engine;
+        if (e == null || !e.running() || !e.tookOverOnce()) return false;
+        e.stopNow("paused");
+        Context c = context();
+        if (c != null) ytControls(c, t -> t.pause());
+        return true;
+    }
+
+    /** The overview's ▶ and ■ with no mix heard: YT's own play or pause, as the listener's press. */
+    public static void playerPlay(boolean play) {
+        Context c = context();
+        if (c != null) ytControls(c, t -> {
+            if (play) t.play();
+            else t.pause();
+        });
+    }
+
     /** True while a loop mix runs (takeover to handover): the lyric line holds, as the extension's. */
     public static boolean holdLyrics() {
         Engine e = engine;

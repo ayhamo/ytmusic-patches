@@ -45,7 +45,31 @@ public final class Waves {
             }
             return false;
         }
+
+        /**
+         * The loudest moment of each band from song second [from] to [to] and 50 ms each side, as
+         * {low, mid, high} (editor.md §14 rule 11): a column drawn this way gives Spotify's solid
+         * envelope instead of a comb of single frames. False when no column is decoded there.
+         */
+        public boolean peaks(double from, double to, float[] out) {
+            boolean any = false;
+            out[0] = out[1] = out[2] = 0;
+            for (Seg s : segs) {
+                int i0 = Math.max(0, (int) Math.floor((from - s.start) * FR) - HOLD);
+                int i1 = Math.min(s.mid.length - 1, (int) Math.floor((to - s.start) * FR) + HOLD);
+                for (int i = i0; i <= i1; i++) {
+                    any = true;
+                    out[0] = Math.max(out[0], s.low[i]);
+                    out[1] = Math.max(out[1], s.mid[i]);
+                    out[2] = Math.max(out[2], s.high[i]);
+                }
+            }
+            return any;
+        }
     }
+
+    /** The columns each side a waveform column's peak holds: 2 at 40 a second, 50 ms. */
+    static final int HOLD = 2;
 
     private static final Map<String, Wave> cache = new LinkedHashMap<String, Wave>(8, 0.75f, true) {
         @Override

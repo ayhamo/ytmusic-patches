@@ -460,6 +460,8 @@ public final class Automix {
         Planner.LoopPlan loop;
         /** A mix that couldn't be built: not tried again before this (elapsedRealtime ms). */
         long buildRetryAt;
+        /** The queue plays this song again next (rule 6): said once. */
+        boolean self;
 
         Song(String id) {
             this.id = id;
@@ -490,6 +492,14 @@ public final class Automix {
     /** A pair whose decoded audio was not there yet (still being decoded again) is tried again from then. */
     private static volatile long loopRetryAt;
     private static volatile Planner.LoopPlan loopPlan;
+
+    /**
+     * playback.md "The queue during a mix" rule 6: the song the queue plays next is the playing song
+     * (repeat all over a one-song queue, the same song twice in a row). No mix is planned for it.
+     */
+    static boolean selfPair(String id, String next) {
+        return id != null && id.equals(next);
+    }
 
     private static void tick() {
         try {
@@ -549,6 +559,19 @@ public final class Automix {
 
         Analyzer.request(app, id, true);
         if (next != null && !next.equals(id)) Analyzer.request(app, next, false);
+        // playback.md "The queue during a mix" rule 6: a song is never mixed into itself
+        if (selfPair(id, next)) {
+            if (!amx.self) Log.i(TAG, id + " is next after itself: no mix, it plays to its end and starts again");
+            amx.self = true;
+            // a mix being built for the pair before the queue changed is let go when it is ready
+            if (amx.state.equals("building")) amx.state = "idle";
+            amx.shown = null;
+            amx.plan = null;
+            amx.loop = null;
+            noTransition = false;
+            return;
+        }
+        amx.self = false;
         if (!amx.state.equals("idle")) {
             if (amx.state.equals("armed") && pos > amx.takeover + 1) amx.state = "idle";
             return;

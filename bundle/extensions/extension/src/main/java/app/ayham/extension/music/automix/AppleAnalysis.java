@@ -40,8 +40,11 @@ public final class AppleAnalysis {
     static final int VOCAL_FPS = 10;
     private static final String[] NAMES = {"C", "C#", "D", "Eb", "E", "F", "F#", "G", "Ab", "A", "Bb", "B"};
     private static final Pattern TONIC = Pattern.compile("^([A-Ga-g])([#♯b♭]*)$");
-    /** rule 6: an analysis Apple's data made is saved under this version. */
-    public static final String VERSION = Analysis.VERSION + "+apple1";
+    /**
+     * rule 6: an analysis Apple's data made is saved under this version. +apple2 since rule 5.8 (a
+     * field Apple doesn't give keeps ours): the +apple1 ones are no longer read, so they are redone.
+     */
+    public static final String VERSION = Analysis.VERSION + "+apple2";
 
     private AppleAnalysis() {
     }
@@ -412,17 +415,18 @@ public final class AppleAnalysis {
         return g;
     }
 
-    /** rule 5.2: Apple's beats and bars over a window as a beat track (each bar on its nearest beat). */
+    /** rule 5.2: Apple's beats and bars over a window as a beat track (each bar on its nearest beat, within half a beat). */
     static Analysis.BeatSide track(double[] beats, double[] bars, double from, double to) {
         double[] b = within(beats, from, to, false);
         if (b.length < 8) return null;
         double ib = interval(b);
         Set<Double> downs = new LinkedHashSet<>();
         for (double bar : bars) {
-            if (bar < from - ib / 2 || bar > to + ib / 2) continue;
             double best = b[0];
             for (double t : b) if (Math.abs(t - bar) < Math.abs(best - bar)) best = t;
-            downs.add(best);
+            // a bar counts only when a beat of the window is within half a beat of it: one just
+            // outside the window would otherwise land on the edge beat as a false downbeat
+            if (Math.abs(best - bar) <= ib / 2) downs.add(best);
         }
         int regular = 0;
         for (int i = 1; i < b.length; i++) if (Math.abs(b[i] - b[i - 1] - ib) <= ib * 0.1) regular++;
@@ -510,6 +514,40 @@ public final class AppleAnalysis {
         key(attrs, a);
         a.vocals = vocals(attrs, offsetSec, vocalWindows);
         return true;
+    }
+
+    /**
+     * rule 5.8: which of our models still run on an analysis Apple's data made: {beats, vocals}. The
+     * beat model when there is no head beat track, or (a song over 59 s) no end grid or end beat
+     * track; the vocal model when Apple gave no vocal activity (no vocal windows from it).
+     */
+    static boolean[] missing(Analysis fromApple, double durationSec) {
+        boolean longSong = durationSec > BEAT_WINDOW_SEC;
+        return new boolean[]{
+                fromApple.headBeats == null || (longSong && (fromApple.tailGrid == null || fromApple.tailBeats == null)),
+                fromApple.vocals == null || fromApple.vocals.isEmpty()};
+    }
+
+    /**
+     * rule 5.8: our model's fields into [fromApple] where Apple gives none, Apple's kept everywhere
+     * else. The key's three fields go together, so Apple's name is never paired with our Camelot.
+     * A field neither gives stays none. appleAnalysis stays: the grid is Apple's.
+     */
+    static void merge(Analysis ours, Analysis fromApple) {
+        if (fromApple.headBeats == null) fromApple.headBeats = ours.headBeats;
+        if (fromApple.tailBeats == null) fromApple.tailBeats = ours.tailBeats;
+        if (fromApple.tailGrid == null && ours.tailGrid != null) {
+            fromApple.tailGrid = ours.tailGrid;
+            fromApple.tailGridKnown = true;
+        }
+        if (fromApple.keyName == null && ours.keyName != null) {
+            fromApple.keyName = ours.keyName;
+            fromApple.keyConfidence = ours.keyConfidence;
+            fromApple.camelotNum = ours.camelotNum;
+            fromApple.camelotLetter = ours.camelotLetter;
+        }
+        if ((fromApple.vocals == null || fromApple.vocals.isEmpty()) && ours.vocals != null && !ours.vocals.isEmpty())
+            fromApple.vocals = new ArrayList<>(ours.vocals);
     }
 
     // ---------------------------------------------------------------------------------------------

@@ -128,6 +128,37 @@ public class BestMixUndoTest {
         assertTrue(r.spent);
     }
 
+    /** After going back a song, the song that played then leads the restored songs (audit 2026-11-28). */
+    @Test
+    public void theSongThatPlayedLeadsAfterGoingBack() {
+        List<Entry> queue = entries("p", "c", "a", "b");
+        BestMix.Undo u = new BestMix.Undo("c", Arrays.asList("a", "b"), queue.subList(2, 4), queue.get(1), Arrays.asList("p", "c"));
+        // sorted to b, a; then back a song: p plays, c is upcoming again
+        List<Entry> now = Arrays.asList(queue.get(0), queue.get(1), queue.get(3), queue.get(2));
+        BestMix.Restore r = BestMix.restore(u, now, now.subList(1, 4));
+        assertNull(r.refused);
+        assertEquals(Arrays.asList("c", "a", "b"), ids(r.want));
+        assertTrue(u.earlier.contains("p"));
+    }
+
+    /** Rule 1: fewer than half of its songs still in the queue, and it was replaced (audit 2026-11-28). */
+    @Test
+    public void fewerThanHalfLeftIsAReplacedQueue() {
+        List<Entry> old = entries("a", "b", "c", "d");
+        BestMix.Undo u = new BestMix.Undo("cur", ids(old), old);
+        // a new playlist that kept one old entry (a song queued again by hand)
+        List<Object> fresh = new ArrayList<>(entries("x", "y", "z"));
+        fresh.add(old.get(0));
+        BestMix.Restore r = BestMix.restore(u, fresh, fresh);
+        assertEquals("the queue was replaced", r.refused);
+        assertTrue(r.spent);
+        assertNotSame(u, BestMix.undoFor(u, fresh, "cur", ids(fresh), fresh));
+        // half of them still there: not replaced
+        List<Object> half = new ArrayList<>(Arrays.asList(old.get(0), old.get(1), new Entry("x")));
+        assertNull(BestMix.restore(u, half, half).refused);
+        assertSame(u, BestMix.undoFor(u, half, "cur", ids(half), half));
+    }
+
     @Test
     public void nothingSavedNothingToRestore() {
         BestMix.Restore r = BestMix.restore(null, entries("a"), entries("a"));

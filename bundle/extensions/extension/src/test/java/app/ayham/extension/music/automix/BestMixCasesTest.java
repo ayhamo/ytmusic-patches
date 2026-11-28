@@ -196,6 +196,18 @@ public class BestMixCasesTest {
         assertEquals("Best Mix: 50 songs sorted, 0 pairs checked by the planner (0 mix on the beat)", BestMix.said(r));
     }
 
+    /** Rule 8: N counts the songs with a summary, not the ones that kept their place without one. */
+    @Test
+    public void sortedCountsOnlySongsWithASummary() {
+        List<BestMix.Song> songs = new ArrayList<>();
+        for (int i = 0; i < 5; i++) {
+            BestMix.Edge e = new BestMix.Edge();
+            e.bpm = 100 + i * 10;
+            songs.add(new BestMix.Song("s" + i, i % 2 == 0 ? new BestMix.Summary("ours", e, e) : null, false));
+        }
+        assertEquals(3, BestMix.sortQueue(songs, null, null).sorted);
+    }
+
     @Test
     public void summaryFromOurAnalysis() {
         Analysis a = new Analysis();

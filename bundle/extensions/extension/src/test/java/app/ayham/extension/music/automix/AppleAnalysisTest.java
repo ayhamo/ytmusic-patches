@@ -124,6 +124,83 @@ public class AppleAnalysisTest {
         assertTrue(String.join("\n", fails), fails.isEmpty());
     }
 
+    /** A merge case's made-up analysis (rule 5.8): only the fields the cases name. */
+    private static Analysis mergeSide(Map<String, Object> m) {
+        Analysis a = new Analysis();
+        a.bpm = Json.num(m, "bpm");
+        a.keyName = (String) m.get("keyName");
+        if (m.get("camelot") instanceof Map) {
+            Map<String, Object> c = (Map<String, Object>) m.get("camelot");
+            a.camelotNum = (int) Json.num(c, "num");
+            a.camelotLetter = ((String) c.get("letter")).charAt(0);
+        }
+        if (m.get("keyConfidence") instanceof Number) a.keyConfidence = Json.num(m, "keyConfidence");
+        if (m.get("headBeats") instanceof Map) {
+            a.headBeats = new Analysis.BeatSide();
+            a.headBeats.bpm = Json.num((Map<String, Object>) m.get("headBeats"), "bpm");
+        }
+        if (m.get("tailBeats") instanceof Map) {
+            a.tailBeats = new Analysis.BeatSide();
+            a.tailBeats.bpm = Json.num((Map<String, Object>) m.get("tailBeats"), "bpm");
+        }
+        if (m.get("tailGrid") instanceof Map) {
+            a.tailGrid = new Analysis.LocalGrid();
+            a.tailGrid.bpm = Json.num((Map<String, Object>) m.get("tailGrid"), "bpm");
+        } else a.tailGrid = null;
+        // no vocal activity from Apple: no vocal windows (rule 5.5)
+        a.vocals = new ArrayList<>();
+        if (m.get("vocals") instanceof List)
+            for (Object o : (List<Object>) m.get("vocals")) {
+                Map<String, Object> v = (Map<String, Object>) o;
+                Analysis.VocalWindow w = new Analysis.VocalWindow();
+                w.startSec = Json.num(v, "startSec");
+                w.fps = Json.num(v, "fps");
+                double[] curve = Json.nums(v.get("curve"));
+                w.curve = new float[curve.length];
+                for (int i = 0; i < curve.length; i++) w.curve[i] = (float) curve[i];
+                a.vocals.add(w);
+            }
+        return a;
+    }
+
+    /** Rule 5.8: which models still run, and Apple's fields over ours (apple-cases.json "merge"). */
+    @Test
+    public void mergeCases() throws Exception {
+        Map<String, Object> all = cases();
+        List<String> fails = new ArrayList<>();
+        int n = 0;
+        for (Object o : (List<Object>) all.get("merge")) {
+            Map<String, Object> c = (Map<String, Object>) o, e = (Map<String, Object>) c.get("expect");
+            String name = (String) c.get("name");
+            Analysis ours = mergeSide((Map<String, Object>) all.get("ours-short".equals(c.get("ours")) ? "mergeOursShort" : "mergeOurs"));
+            Analysis apple = mergeSide((Map<String, Object>) c.get("apple"));
+            boolean[] miss = AppleAnalysis.missing(apple, Json.num(c, "durationSec"));
+            Map<String, Object> want = (Map<String, Object>) e.get("missing");
+            if (miss[0] != Boolean.TRUE.equals(want.get("beats")) || miss[1] != Boolean.TRUE.equals(want.get("vocals")))
+                fails.add(name + ": models that run beats " + miss[0] + ", vocals " + miss[1]);
+            AppleAnalysis.merge(ours, apple);
+            for (Map.Entry<String, Object> x : ((Map<String, Object>) e.get("fields")).entrySet()) {
+                Object got;
+                switch (x.getKey()) {
+                    case "bpm": got = apple.bpm; break;
+                    case "keyName": got = apple.keyName; break;
+                    case "camelot": got = apple.camelotNum > 0 ? apple.camelotNum + String.valueOf(apple.camelotLetter) : null; break;
+                    case "keyConfidence": got = apple.keyName == null ? null : apple.keyConfidence; break;
+                    case "tailBeatsBpm": got = apple.tailBeats == null ? null : apple.tailBeats.bpm; break;
+                    case "vocal0": got = apple.vocals.isEmpty() ? null : (double) apple.vocals.get(0).curve[0]; break;
+                    default: throw new AssertionError("no field " + x.getKey());
+                }
+                Object w = x.getValue();
+                boolean ok = w instanceof Number ? got instanceof Number && near(((Number) got).doubleValue(), ((Number) w).doubleValue(), 1e-6)
+                        : w == null ? got == null : w.equals(got);
+                if (!ok) fails.add(name + ": " + x.getKey() + " " + got + ", expected " + w);
+            }
+            n++;
+        }
+        assertEquals(5, n);
+        assertTrue(String.join("\n", fails), fails.isEmpty());
+    }
+
     /** The case's field names on our analysis; no key reads as null (the schema's null). */
     private static Object field(Analysis a, String k) {
         switch (k) {
@@ -213,7 +290,7 @@ public class AppleAnalysisTest {
         assertEquals("1433976958", b.appleAnalysis.id);
         assertEquals(0.12, b.appleAnalysis.offsetSec, 1e-12);
         assertEquals("moved", b.appleAnalysis.why);
-        assertEquals(Analysis.VERSION + "+apple1", b.analysisVersion);
+        assertEquals(Analysis.VERSION + "+apple2", b.analysisVersion);
         Analysis ours = new Analysis();
         ours.fileKey = "x";
         assertFalse(Json.write(ours.toJson()).contains("appleAnalysis"));
@@ -270,6 +347,20 @@ public class AppleAnalysisTest {
         assertEquals("our copy has no onsets", c.why);
     }
 
+    /** Rule 5.2: a bar just outside the window is not moved onto its edge beat (audit 2026-11-28). */
+    @Test
+    public void barOutsideTheWindowIsNoDownbeat() {
+        double[] beats = new double[40];
+        for (int i = 0; i < beats.length; i++) beats[i] = i * 0.5;
+        // the window ends at 10.2 s: its last beat is 10.0, the bar at 10.4 is 0.4 s (over half a beat) from it
+        Analysis.BeatSide s = AppleAnalysis.track(beats, new double[]{0, 2, 4, 6, 8, 10.4}, 0, 10.2);
+        assertNotNull(s);
+        assertEquals("[0.0, 2.0, 4.0, 6.0, 8.0]", java.util.Arrays.toString(s.downbeats));
+        // within half a beat it still moves onto the beat
+        s = AppleAnalysis.track(beats, new double[]{0, 2.2, 10.1}, 0, 10.2);
+        assertEquals("[0.0, 2.0, 10.0]", java.util.Arrays.toString(s.downbeats));
+    }
+
     /** No length from Apple: the length rule is left out, not failed on a length of 0. */
     @Test
     public void unknownAppleLengthSkipsTheLengthRule() throws Exception {
@@ -308,6 +399,14 @@ public class AppleAnalysisTest {
         assertTrue(b.why, b.why.startsWith("Apple lookup failed"));
         f.fail = false;
         assertNotNull(AppleAnalysis.lookup("v2", "Blue Song", "Some Band", null, null).song);
+
+        // an error status (catalogText throws on 4xx/5xx) is a failure too, not "not on Apple Music"
+        f.status = 503;
+        AppleAnalysis.Answer c = AppleAnalysis.lookup("v6", "Blue Song", "Some Band", null, null);
+        assertNull(c.song);
+        assertEquals("Apple lookup failed: status 503", c.why);
+        f.status = 0;
+        assertNotNull(AppleAnalysis.lookup("v6", "Blue Song", "Some Band", null, null).song);
 
         // a definite miss is kept: not asked again
         f.search = "{\"results\":{}}";
@@ -351,7 +450,7 @@ public class AppleAnalysisTest {
     private static final class Fake implements AppleAnalysis.Catalog {
         String search = "{\"results\":{}}", isrc = "{\"data\":[]}";
         boolean fail;
-        int calls;
+        int status, calls;
         List<String> paths = new ArrayList<>();
 
         @Override
@@ -359,6 +458,7 @@ public class AppleAnalysisTest {
             calls++;
             paths.add(path);
             if (fail) throw new java.io.IOException("Unable to resolve host");
+            if (status > 0) throw new IllegalStateException("http " + status + " for /v1/catalog");
             if (path.contains("/search?")) return search;
             if (path.contains("/songs?")) return isrc;
             String id = path.substring(path.indexOf("ids=") + 4);

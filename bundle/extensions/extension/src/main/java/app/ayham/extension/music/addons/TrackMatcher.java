@@ -151,6 +151,8 @@ public final class TrackMatcher {
             "song", "songs", "video", "audio", "lyrics", "lyric", "lyrical",
             "official", "full", "hd", "hq", "4k", "mp3", "ost", "soundtrack");
     private static final Set<String> JOINING_WORDS = set("and");
+    /** The words that may join the names of a credit version ("(A x B Version)", "(The A with B Version)"). */
+    private static final Set<String> CREDIT_GLUE = set("x", "and", "vs", "the", "with", "feat", "ft", "featuring");
 
     // ---- small helpers ----
 
@@ -460,14 +462,15 @@ public final class TrackMatcher {
         // protocol.md §7, credit versions (ours): a bracketed "<credited artists> Version" names who sings
         // this release, not another take ("Mi Chico (Jason Derulo x Melody Version)" by DJ Goja, Jason
         // Derulo & Melody); every other word must be a word of the row's own credit. Artists are compared
-        // folded (§7 rule 5), so "(Beyonce Version)" by Beyoncé is her credit too
+        // folded (§7 rule 5), so "(Beyonce Version)" by Beyoncé is her credit too. A version or noise word
+        // keeps it a take even when the credit has it: "(Karaoke Kings Version)" by Karaoke Kings is karaoke
         if (artist != null && !artist.isEmpty() && words.size() > 1 && "version".equals(words.get(words.size() - 1))) {
             Set<String> names = new java.util.HashSet<>(wordsOf(foldLatin(normalize(artist))));
             boolean any = false, all = true;
             for (String w : words.subList(0, words.size() - 1)) {
-                if (w.equals("x") || w.equals("and") || w.equals("vs")) continue;
+                if (CREDIT_GLUE.contains(w)) continue;
                 any = true;
-                if (!names.contains(foldLatin(w))) all = false;
+                if (!names.contains(foldLatin(w)) || VERSION_WORDS.contains(w) || NOISE_WORDS.contains(w)) all = false;
             }
             if (any && all) return;
         }

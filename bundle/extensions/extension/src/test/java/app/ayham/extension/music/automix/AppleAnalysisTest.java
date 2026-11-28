@@ -270,6 +270,20 @@ public class AppleAnalysisTest {
         assertEquals("our copy has no onsets", c.why);
     }
 
+    /** Rule 5.2: a bar just outside the window is not moved onto its edge beat (audit 2026-11-28). */
+    @Test
+    public void barOutsideTheWindowIsNoDownbeat() {
+        double[] beats = new double[40];
+        for (int i = 0; i < beats.length; i++) beats[i] = i * 0.5;
+        // the window ends at 10.2 s: its last beat is 10.0, the bar at 10.4 is 0.4 s (over half a beat) from it
+        Analysis.BeatSide s = AppleAnalysis.track(beats, new double[]{0, 2, 4, 6, 8, 10.4}, 0, 10.2);
+        assertNotNull(s);
+        assertEquals("[0.0, 2.0, 4.0, 6.0, 8.0]", java.util.Arrays.toString(s.downbeats));
+        // within half a beat it still moves onto the beat
+        s = AppleAnalysis.track(beats, new double[]{0, 2.2, 10.1}, 0, 10.2);
+        assertEquals("[0.0, 2.0, 10.0]", java.util.Arrays.toString(s.downbeats));
+    }
+
     /** No length from Apple: the length rule is left out, not failed on a length of 0. */
     @Test
     public void unknownAppleLengthSkipsTheLengthRule() throws Exception {
@@ -308,6 +322,14 @@ public class AppleAnalysisTest {
         assertTrue(b.why, b.why.startsWith("Apple lookup failed"));
         f.fail = false;
         assertNotNull(AppleAnalysis.lookup("v2", "Blue Song", "Some Band", null, null).song);
+
+        // an error status (catalogText throws on 4xx/5xx) is a failure too, not "not on Apple Music"
+        f.status = 503;
+        AppleAnalysis.Answer c = AppleAnalysis.lookup("v6", "Blue Song", "Some Band", null, null);
+        assertNull(c.song);
+        assertEquals("Apple lookup failed: status 503", c.why);
+        f.status = 0;
+        assertNotNull(AppleAnalysis.lookup("v6", "Blue Song", "Some Band", null, null).song);
 
         // a definite miss is kept: not asked again
         f.search = "{\"results\":{}}";
@@ -351,7 +373,7 @@ public class AppleAnalysisTest {
     private static final class Fake implements AppleAnalysis.Catalog {
         String search = "{\"results\":{}}", isrc = "{\"data\":[]}";
         boolean fail;
-        int calls;
+        int status, calls;
         List<String> paths = new ArrayList<>();
 
         @Override
@@ -359,6 +381,7 @@ public class AppleAnalysisTest {
             calls++;
             paths.add(path);
             if (fail) throw new java.io.IOException("Unable to resolve host");
+            if (status > 0) throw new IllegalStateException("http " + status + " for /v1/catalog");
             if (path.contains("/search?")) return search;
             if (path.contains("/songs?")) return isrc;
             String id = path.substring(path.indexOf("ids=") + 4);

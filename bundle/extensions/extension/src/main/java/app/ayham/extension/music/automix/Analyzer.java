@@ -844,18 +844,29 @@ final class Analyzer {
         }
 
         long tn = 0;
-        if (!fromApple) {
-            // a refused check leaves nothing of Apple's behind
-            if (apple != null) a = blank(id, dur, a.contentEndSec);
-            // Beat This! over the opening and the end (59 s each)
-            stage(id, "finding the beats", 0.22f);
-            a.headBeats = Models.beats(c, monoSpan(d, 0, BEAT_WINDOW_SEC), d.monoRate, 0);
-            stage(id, "finding the beats", 0.52f);
-            if (dur > BEAT_WINDOW_SEC) {
-                double from = dur - BEAT_WINDOW_SEC;
-                a.tailBeats = Models.beats(c, monoSpan(d, from, dur), d.monoRate, from);
-            } else {
-                a.tailBeats = a.headBeats;
+        // a refused check leaves nothing of Apple's behind
+        if (!fromApple && apple != null) a = blank(id, dur, a.contentEndSec);
+        // apple-analysis.md rule 5.8: with Apple's analysis, our models still run for the fields it
+        // gives none of (no usable key, too few beats for a beat track or the end grid, no vocals), into
+        // a scratch analysis whose fields then fill only those gaps
+        boolean[] need = fromApple ? AppleAnalysis.missing(a, dur) : new boolean[]{true, true};
+        boolean needKey = !fromApple || a.keyName == null;
+        if (fromApple && (need[0] || need[1] || needKey))
+            Log.i(TAG, id + ": Apple's analysis gives no " + (needKey ? "key " : "") + (need[0] ? "beats " : "") + (need[1] ? "vocals " : "")
+                    + "(rule 5.8): our models for those");
+        Analysis m = fromApple ? blank(id, dur, a.contentEndSec) : a;
+        if (need[0] || needKey) {
+            if (need[0]) {
+                // Beat This! over the opening and the end (59 s each)
+                stage(id, "finding the beats", 0.22f);
+                m.headBeats = Models.beats(c, monoSpan(d, 0, BEAT_WINDOW_SEC), d.monoRate, 0);
+                stage(id, "finding the beats", 0.52f);
+                if (dur > BEAT_WINDOW_SEC) {
+                    double from = dur - BEAT_WINDOW_SEC;
+                    m.tailBeats = Models.beats(c, monoSpan(d, from, dur), d.monoRate, from);
+                } else {
+                    m.tailBeats = m.headBeats;
+                }
             }
             tb = SystemClock.elapsedRealtime() - tb;
 
@@ -875,15 +886,15 @@ final class Analyzer {
             } catch (Throwable t) {
                 Log.w(TAG, id + ": key failed", t);
             }
-            if (found != null && BeatGrid.camelot(found.name, a)) {
-                a.keyName = found.name;
-                a.keyConfidence = Math.max(0, found.strength);
-            } else if (BeatGrid.camelot(nativeKey, a)) {
-                a.keyName = nativeKey;
-                a.keyConfidence = 0;
+            if (found != null && BeatGrid.camelot(found.name, m)) {
+                m.keyName = found.name;
+                m.keyConfidence = Math.max(0, found.strength);
+            } else if (BeatGrid.camelot(nativeKey, m)) {
+                m.keyName = nativeKey;
+                m.keyConfidence = 0;
             }
             Log.i(TAG, String.format(Locale.US, "%s: key %s (strength %.2f); native analyser said %s (gap %.3f)", id,
-                    a.keyName, a.keyConfidence, nativeKey, nat.optDouble("keyConfidence", 0)));
+                    m.keyName, m.keyConfidence, nativeKey, nat.optDouble("keyConfidence", 0)));
             Analysis.LocalGrid nativeGrid = null;
             double nb = nat.optDouble("bpm", 0), ni = nat.optDouble("beatInterval", 0), nf = nat.optDouble("firstBeat", Double.NaN);
             if (nb > 0 && ni > 0 && !Double.isNaN(nf)) {
@@ -893,14 +904,16 @@ final class Analyzer {
                 nativeGrid.firstDownbeatSec = nf;
                 nativeGrid.gridConfidence = Math.max(0, Math.min(1, (nat.optDouble("beatConfidence", 0) - 0.35) / 0.6));
             }
-            Analysis.LocalGrid head = a.headBeats != null ? BeatGrid.localGrid(a.headBeats) : nativeGrid;
+            Analysis.LocalGrid head = m.headBeats != null ? BeatGrid.localGrid(m.headBeats) : nativeGrid;
             if (head != null) {
-                a.bpm = head.bpm;
-                a.beatIntervalSec = head.beatIntervalSec;
-                a.firstDownbeatSec = head.firstDownbeatSec;
-                a.gridConfidence = head.gridConfidence;
+                m.bpm = head.bpm;
+                m.beatIntervalSec = head.beatIntervalSec;
+                m.firstDownbeatSec = head.firstDownbeatSec;
+                m.gridConfidence = head.gridConfidence;
             }
-            a.tailGrid = a.tailBeats != null ? BeatGrid.localGrid(a.tailBeats) : nativeGrid;
+            m.tailGrid = m.tailBeats != null ? BeatGrid.localGrid(m.tailBeats) : nativeGrid;
+            // Apple's fields stay; ours fill only what it gives none of (the key's three together)
+            if (fromApple) AppleAnalysis.merge(m, a);
         } else {
             tb = SystemClock.elapsedRealtime() - tb;
         }
@@ -924,8 +937,9 @@ final class Analyzer {
         d.mono = null;
 
         // the vocal mask over the opening (two windows) and the end (up to three); Apple's is in already
+        // when it gives vocal activity, else ours (rule 5.8)
         long tv = SystemClock.elapsedRealtime();
-        if (!fromApple) {
+        if (need[1]) {
             stage(id, "finding the vocals", 0.85f);
             // gone when the settings' Clear ran meanwhile: failed, and asked again (not saved without its vocals)
             if (headPcm == null || tailPcm == null) throw new IOException("the decoded audio is gone");

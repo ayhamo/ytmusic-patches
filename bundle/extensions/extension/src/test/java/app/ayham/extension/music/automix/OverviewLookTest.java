@@ -22,6 +22,13 @@ public class OverviewLookTest {
         assertEquals("10A", Overview.camelot(0, (char) 0, "B minor", 0.9));
         assertEquals("3A", Overview.camelot(0, (char) 0, "Bb minor", 0.9));
         assertEquals("12B", Overview.camelot(0, (char) 0, "E major", 0.9));
+        // the analyser's own names (BeatGrid.camelot): flats and sharps as signs, "maj" and "min"
+        assertEquals("2A", Overview.camelot(0, (char) 0, "E♭ minor", 0.9));
+        assertEquals("2A", Overview.camelot(0, (char) 0, "Eb min", 0.9));
+        assertEquals("2B", Overview.camelot(0, (char) 0, "F♯ maj", 0.9));
+        assertEquals("1A", Overview.camelot(0, (char) 0, "ab minor", 0.9));
+        assertNull(Overview.camelot(0, (char) 0, "C", 0.9));
+        assertNull(Overview.camelot(0, (char) 0, "C dorian", 0.9));
         // no key, or a key under the confidence keys are shown at: no pill
         assertNull(Overview.camelot(0, (char) 0, null, 0.9));
         assertNull(Overview.camelot(0, (char) 0, "H major", 0.9));
@@ -90,5 +97,28 @@ public class OverviewLookTest {
         assertEquals(0f, v[2], 0);
         // nothing decoded there
         assertFalse(w.peaks(30, 31, v));
+    }
+
+    /** §14 rule 2: a song not analysed has no BPM and no pill, but its duration when the player knows it. */
+    @Test
+    public void aSongNotAnalysedStillShowsItsDuration() {
+        Overview.SongTags none = Overview.songTags(null, 200);
+        assertNull(none.bpm);
+        assertNull(none.camelot);
+        assertEquals("3:20", none.duration);
+        assertNull(Overview.songTags(null, Double.NaN).duration);
+        Analysis a = new Analysis();
+        a.bpm = 123.6;
+        a.durationSec = 61;
+        a.keyName = "F# major";
+        a.keyConfidence = 0.8;
+        Overview.SongTags t = Overview.songTags(a, 200);
+        assertEquals("124 BPM", t.bpm);
+        assertEquals("2B", t.camelot);
+        assertEquals("F# major", t.keyName);
+        // the analysis' length first
+        assertEquals("1:01", t.duration);
+        a.durationSec = Double.NaN;
+        assertEquals("3:20", Overview.songTags(a, 200).duration);
     }
 }

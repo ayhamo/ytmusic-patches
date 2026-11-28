@@ -47,6 +47,7 @@ import app.ayham.extension.music.automix.DrawEdit;
 import app.ayham.extension.music.automix.MixOverride;
 import app.ayham.extension.music.automix.Overview;
 import app.ayham.extension.music.automix.Planner;
+import app.ayham.extension.music.automix.QueueOrder;
 import app.ayham.extension.music.automix.Waves;
 
 /**
@@ -94,6 +95,7 @@ final class MixOverview {
         owner = null;
         sub = msg = clock = note = preview = workText = lock = reset = badge = winReset = customToggle = filesResult = null;
         app.ayham.extension.music.automix.MixFilesPreference.changed = null;
+        bestChip = restoreChip = queueResult = null;
         songsRow = work = customBox = null;
         workBar = null;
         view = null;
@@ -422,6 +424,33 @@ final class MixOverview {
         showFilesResult();
         app.ayham.extension.music.automix.MixFilesPreference.changed = MixOverview::showFilesResult;
 
+        // best-mix.md rule 1: the Queue row (Best Mix order, Restore order), its line under it
+        LinearLayout queue = new LinearLayout(a);
+        queue.setGravity(Gravity.CENTER_VERTICAL);
+        queue.setPadding(0, dp(a, 6), 0, 0);
+        bestChip = chip(a, "Best Mix order");
+        bestChip.setOnClickListener(v -> {
+            if (!v.isEnabled()) return;
+            enable(bestChip, false);
+            enable(restoreChip, false);
+            if (queueResult != null) queueResult.setText("Sorting…");
+            QueueOrder.bestMix(MixOverview::showQueueResult);
+        });
+        queue.addView(bestChip, chipLp(a));
+        restoreChip = chip(a, "Restore order");
+        restoreChip.setOnClickListener(v -> {
+            if (!v.isEnabled()) return;
+            enable(bestChip, false);
+            enable(restoreChip, false);
+            QueueOrder.restore(MixOverview::showQueueResult);
+        });
+        queue.addView(restoreChip, chipLp(a));
+        card.addView(queue);
+        queueResult = text(a, lastQueueResult, 12, 0xB3FFFFFF, false);
+        queueResult.setPadding(0, dp(a, 4), 0, 0);
+        card.addView(queueResult);
+        showQueueChips();
+
         // the sheet sits on the bottom: it only grows while open, so nothing in it moves down under a
         // finger when a shorter note or warning comes (SteadyLayout)
         card.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or, ob) -> {
@@ -541,6 +570,22 @@ final class MixOverview {
 
     /** The Mix files row's result line: the last import or export (MixFilesPreference). */
     private static TextView filesResult;
+
+    /** The Queue row (best-mix.md): its chips, and the last sort's or restore's line (kept while the app runs). */
+    private static TextView bestChip, restoreChip, queueResult;
+    private static String lastQueueResult = "Put the next songs (up to 50) in the order that mixes best.";
+
+    private static void showQueueResult(String line) {
+        lastQueueResult = line;
+        if (queueResult != null) queueResult.setText(line);
+        showQueueChips();
+    }
+
+    private static void showQueueChips() {
+        boolean idle = !QueueOrder.busy();
+        if (bestChip != null) enable(bestChip, idle);
+        if (restoreChip != null) enable(restoreChip, idle && QueueOrder.canRestore());
+    }
 
     private static void showFilesResult() {
         TextView t = filesResult;

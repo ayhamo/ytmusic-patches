@@ -606,31 +606,17 @@ public final class AddonDirect {
             boost(s);
         }
 
-        /** The fit's boost toward YouTube's loudness (the player's volume stops at 1): Android's LoudnessEnhancer. */
-        private android.media.audiofx.LoudnessEnhancer enhancer;
+        /** The fit's boost toward YouTube's loudness (the player's volume stops at 1): a gain and a limiter, as the decks have it (PlayerBoost). */
+        private Object booster;
 
         private void boost(int s) {
             releaseBoost();
-            double db = p.boostDb();
-            if (db < 0.005) return;
-            try {
-                enhancer = new android.media.audiofx.LoudnessEnhancer(s);
-                enhancer.setTargetGain((int) Math.round(db * 100));
-                enhancer.setEnabled(true);
-                Log.i(TAG, String.format(Locale.US, "%s: boosted %+.2f dB toward YouTube's loudness (LoudnessEnhancer on session %d)", p.id, db, s));
-            } catch (Throwable t) {
-                releaseBoost();
-                Log.w(TAG, p.id + ": no LoudnessEnhancer: it plays " + String.format(Locale.US, "%.2f", db) + " dB under YouTube", t);
-            }
+            booster = PlayerBoost.attach(p.id, s, p.boostDb());
         }
 
         private void releaseBoost() {
-            if (enhancer == null) return;
-            try {
-                enhancer.release();
-            } catch (Throwable ignored) {
-            }
-            enhancer = null;
+            PlayerBoost.release(booster);
+            booster = null;
         }
 
         void play(boolean on) {

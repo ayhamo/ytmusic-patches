@@ -258,6 +258,13 @@ val playerFeaturesPatch = patch(
                         setAttribute("android:summary", "Classic only (Automix v2 always checks keys). Two songs in keys that don't go together get a short blend (2 bars, about 4-6 s) so the out-of-tune moment is brief. Keys that go together (the same, relative major/minor, a neighbour on the Camelot wheel) keep the normal length.")
                         setAttribute("android:defaultValue", "false")
                     }
+                    appendChild("SwitchPreference") {
+                        setAttribute("android:key", "ayham_automix_apple_analysis")
+                        setAttribute("android:title", "Use Apple Music's analysis")
+                        setAttribute("android:summary", "Apple Music has already worked out each song's beats, bars, key and where it is sung. With this on, a song Apple has is analysed in a fraction of the time, once its beats are checked against YouTube's copy. A song Apple doesn't have, or whose copy doesn't line up, is analysed the usual way. Songs already analysed keep their analysis.")
+                        setAttribute("android:defaultValue", "true")
+                        setAttribute("android:dependency", "ayham_automix_enabled")
+                    }
                     appendChild("$AUTOMIX.AutomixVersionPreference") {
                         setAttribute("android:key", "ayham_automix_bars")
                         setAttribute("android:title", "Blend length")

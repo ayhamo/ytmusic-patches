@@ -390,13 +390,13 @@ public final class TrackMatcher {
         for (int pass = 0; pass < BRACKET_PASSES; pass++) {
             if (!has(BRACKETED, text)) continue;
             text = Js.replace(text, BRACKETED, m -> {
-                classify(m.group(1), versions, context);
+                classify(m.group(1), versions, context, artist);
                 return " ";
             });
         }
         int open = firstOf(text, '(', '[');
         if (open >= 0) {
-            classify(text.substring(open), versions, context);
+            classify(text.substring(open), versions, context, artist);
             text = text.substring(0, open);
         }
 
@@ -450,9 +450,26 @@ public final class TrackMatcher {
     }
 
     private static void classify(String segment, Set<String> versions, Set<String> context) {
+        classify(segment, versions, context, null);
+    }
+
+    private static void classify(String segment, Set<String> versions, Set<String> context, String artist) {
         List<String> words = wordsOf(segment);
         if (words.isEmpty()) return;
         if (NEUTRAL_SEGMENTS.contains(String.join("", words))) return;
+        // protocol.md §7, credit versions (ours): a bracketed "<credited artists> Version" names who sings
+        // this release, not another take ("Mi Chico (Jason Derulo x Melody Version)" by DJ Goja, Jason
+        // Derulo & Melody); every other word must be a word of the row's own credit
+        if (artist != null && !artist.isEmpty() && words.size() > 1 && "version".equals(words.get(words.size() - 1))) {
+            Set<String> names = new java.util.HashSet<>(wordsOf(normalize(artist)));
+            boolean any = false, all = true;
+            for (String w : words.subList(0, words.size() - 1)) {
+                if (w.equals("x") || w.equals("and") || w.equals("vs")) continue;
+                any = true;
+                if (!names.contains(w)) all = false;
+            }
+            if (any && all) return;
+        }
         boolean marked = false;
         for (String w : words) {
             if (VERSION_WORDS.contains(w)) {

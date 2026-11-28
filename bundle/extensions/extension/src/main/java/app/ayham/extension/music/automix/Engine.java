@@ -946,7 +946,7 @@ final class Engine {
                 }
             }
         }
-        if (tookOver && !asked && mix >= m.askAt) {
+        if (pressesNext(tookOver, asked, skipSeen, mix, m.askAt)) {
             asked = true;
             if (inPlayer == null) {
                 Log.i(TAG, String.format(Locale.US, "mix %.2f s: YT moves to the next song", mix));
@@ -957,6 +957,17 @@ final class Engine {
         if (inPlayer != null && !handedOver) {
             checkSong();
             if (!Double.isNaN(fadeFrom)) return;
+            // rule 7: the listener's Previous on the new song (it starts again) ends the mix, and the
+            // song plays on from its start: not lined up again with the deck, which undid the press
+            long ip = Automix.position(inPlayer);
+            if (SystemClock.elapsedRealtime() >= restartWatchFrom) {
+                if (restarted(lastInP, ip)) {
+                    keepSpot = true;
+                    abort("the listener started the next song again during the mix", true);
+                    return;
+                }
+                if (ip >= 0) lastInP = ip;
+            }
             if (Double.isNaN(handoverAt)) align(mix);
         }
         // hand over once the player is in time (or as late as the decoded audio allows)
@@ -1091,6 +1102,7 @@ final class Engine {
             // skipMuted, not holding: the abort lets holding go, and Morphe's crossfade ramp would
             // bring it up early. The outgoing player gets its volume back then too, not on top of the deck.
             skipMuted = player;
+            skipSeen = true;
             setVolume(player, 0f);
             main.post(() -> {
                 abort("the song was skipped during the mix", false);
@@ -1134,6 +1146,10 @@ final class Engine {
         if (id.equals(m.inId)) return;
         Log.i(TAG, "the queue played " + id + " instead of " + m.inId + ": crossfading into it as it is");
         speedBack();
+        // the gate is let go: that song may play in a player made after ours (the listener's Next at
+        // the hand-over with Morphe's crossfade on), whose volume the gate held at 0
+        holding = false;
+        letStrayIn();
         released = inPlayer;
         Automix.rampVolume(inPlayer, 1.5);
         fadeOut(1.5);
@@ -1167,6 +1183,7 @@ final class Engine {
         Log.w(TAG, "mix aborted: " + why);
         holding = false;
         released = null;
+        letStrayIn();
         Object p = inPlayer != null ? inPlayer : outPlayer;
         if (p != null && restoreOut) restoreVolume(p);
         if (inPlayer != null) {
@@ -1176,7 +1193,7 @@ final class Engine {
         // a late entry (mix-file.md rule 2) called off before B came in: YT plays B from its mix-in,
         // not from where its silent player ran up to it
         double at = mixNow();
-        if (m.inStart > 0 && !Double.isNaN(at) && at < m.inStart && inPlayer instanceof SeekAccess && !handedOver && (inIdSeen == null || m.inId.equals(inIdSeen)))
+        if (!keepSpot && m.inStart > 0 && !Double.isNaN(at) && at < m.inStart && inPlayer instanceof SeekAccess && !handedOver && (inIdSeen == null || m.inId.equals(inIdSeen)))
             ((SeekAccess) inPlayer).ayham_seekTo(incomingSpotMs(m, at));
         if (track == null || offsetFrames == Long.MIN_VALUE) {
             finish(false, why);
@@ -1227,6 +1244,56 @@ final class Engine {
 
     private String finishReason;
 
+    // ---- the listener's Next or Previous at the hand-over (playback.md "The queue during a mix" rule 7) ----
+
+    /** YT made a player for a song the listener skipped to before our Next: ours is never pressed after it. */
+    private boolean skipSeen;
+    /** The incoming player's last position (ms; -1: none since our last seek), and from when it is watched again. */
+    private long lastInP = -1, restartWatchFrom;
+    /** The mix is called off for a press on the incoming song: its player stays where the press put it. */
+    private boolean keepSpot;
+
+    /**
+     * The mix presses Next: once, at [askAt], and never after the listener's own Next was seen (that
+     * one moved the queue on already; a second would skip the song it went to).
+     */
+    static boolean pressesNext(boolean tookOver, boolean asked, boolean skipSeen, double mix, double askAt) {
+        return tookOver && !asked && !skipSeen && mix >= askAt;
+    }
+
+    /**
+     * The incoming song started again: its position fell back by over 3 s to its first 1.5 s (the
+     * listener's Previous on it). A stall never goes back, and our own seeks aren't watched (seek).
+     */
+    static boolean restarted(long beforeMs, long nowMs) {
+        return beforeMs >= 0 && nowMs >= 0 && nowMs < 1500 && beforeMs - nowMs > 3000;
+    }
+
+    /**
+     * YT's playing player when it is neither of this mix's: one made after ours (the listener's Next
+     * or Previous at the hand-over, with Morphe's crossfade on). Null when the mix holds it.
+     */
+    static Object stray(Object playing, Object out, Object in) {
+        return playing != null && playing != out && playing != in ? playing : null;
+    }
+
+    /**
+     * A stray player's last volume set again, now that the gate lets it through: while the mix held
+     * the gate, YT's and Morphe's volumes for it all came out as 0, and nothing sets them again.
+     */
+    private void letStrayIn() {
+        if (!tookOver) return;
+        try {
+            Object p = stray(PlayerTap.current(), outPlayer, inPlayer);
+            if (p == null) return;
+            Float out = gateOut.get(p), in = gateIn.get(p);
+            reapply(p);
+            if (out != null && in != null && out < in) Log.i(TAG, "another player plays now (a song skipped to at the hand-over): its volume back");
+        } catch (Throwable t) {
+            Log.w(TAG, "the playing player's volume not set again", t);
+        }
+    }
+
     /**
      * The listener's pause (playback.md "The queue during a mix" rule 5): the mix is called off at
      * once, not marked; YT's paused players get their volumes back (paused, never started here), the
@@ -1238,6 +1305,7 @@ final class Engine {
         Log.i(TAG, "mix stopped: " + why);
         holding = false;
         released = null;
+        letStrayIn();
         if (outPlayer != null) restoreVolume(outPlayer);
         if (inPlayer != null) {
             speedBack();
@@ -1356,6 +1424,7 @@ final class Engine {
         if (why == null) why = finishReason;
         holding = false;
         released = null;
+        letStrayIn();
         speedBack();
         // stopped mid-crossfade (a soft hand-over): YT's volume is given back whole, not left part way
         if (softRamp && inPlayer != null) {
@@ -1533,6 +1602,9 @@ final class Engine {
         aligned = false;
         lastP = -1;
         alignLog.append(" seek ").append(target).append(" (lead ").append(lead).append(')');
+        // our own seek isn't the listener's Previous (restarted)
+        lastInP = -1;
+        restartWatchFrom = now + 1500;
         errs.clear();
         alignReads = 0;
         settleUntil = now + 300;

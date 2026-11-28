@@ -619,16 +619,23 @@ public final class BestMix {
         /** The playing song's entry: after going back a song it is upcoming, and leads the restored songs. */
         private final java.lang.ref.WeakReference<Object> currentEntry;
 
-        public Undo(String current, List<String> ids, List<?> upcoming) {
-            this(current, ids, upcoming, null, null);
-        }
-
         public Undo(String current, List<String> ids, List<?> upcoming, Object currentEntry, java.util.Collection<String> earlier) {
             this.current = current;
             this.ids = new ArrayList<>(ids);
             for (Object o : upcoming) entries.add(new java.lang.ref.WeakReference<>(o));
             this.currentEntry = currentEntry == null ? null : new java.lang.ref.WeakReference<>(currentEntry);
             if (earlier != null) this.earlier.addAll(earlier);
+        }
+
+        /** [kept] with [moreIds]/[more] after its own entries (a new object: the old one may be read meanwhile). */
+        private Undo(Undo kept, List<String> moreIds, List<?> more) {
+            this.current = kept.current;
+            this.ids = new ArrayList<>(kept.ids);
+            this.ids.addAll(moreIds);
+            this.entries.addAll(kept.entries);
+            for (Object o : more) entries.add(new java.lang.ref.WeakReference<>(o));
+            this.currentEntry = kept.currentEntry;
+            this.earlier.addAll(kept.earlier);
         }
 
         /** Its entries YT still holds, in their old order. */
@@ -672,16 +679,29 @@ public final class BestMix {
     /**
      * Rule 1: the undo for a sort about to move songs. A second sort keeps the first one's while its
      * queue has not been replaced: Restore goes back to the order before Best Mix, not to the order
-     * the first sort made. A replaced queue starts a new one.
+     * the first sort made. It is kept only while one of its songs is still to come: once they have all
+     * played it would restore nothing. The upcoming songs it doesn't know (added since) are added after
+     * its own, in their order before this sort. A replaced queue starts a new one. [ids] are
+     * [upcoming]'s ids (the order before this sort), [currentEntry] the playing song's entry and
+     * [earlier] the ids of the songs up to it (see Undo).
      */
-    public static Undo undoFor(Undo kept, List<?> items, String current, List<String> ids, List<?> upcoming) {
-        return undoFor(kept, items, current, ids, upcoming, null, null);
-    }
-
-    /** As above, with the playing song's entry and the ids of the songs up to it (see Undo). */
     public static Undo undoFor(Undo kept, List<?> items, String current, List<String> ids, List<?> upcoming,
                                Object currentEntry, java.util.Collection<String> earlier) {
-        if (kept != null && kept.size() > 0 && !replaced(kept, items)) return kept;
+        if (kept != null && kept.size() > 0 && !replaced(kept, items) && stillIn(upcoming, kept.alive()) > 0) {
+            java.util.Set<Object> known = java.util.Collections.newSetFromMap(new java.util.IdentityHashMap<>());
+            known.addAll(kept.alive());
+            if (kept.currentEntry() != null) known.add(kept.currentEntry());
+            List<String> moreIds = new ArrayList<>();
+            List<Object> more = new ArrayList<>();
+            for (int i = 0; i < upcoming.size(); i++) {
+                Object o = upcoming.get(i);
+                if (known.add(o)) {
+                    more.add(o);
+                    moreIds.add(ids.get(i));
+                }
+            }
+            return more.isEmpty() ? kept : new Undo(kept, moreIds, more);
+        }
         return new Undo(current, ids, upcoming, currentEntry, earlier);
     }
 
@@ -695,7 +715,8 @@ public final class BestMix {
     /**
      * Rule 1: the undo's entries still coming up, back in their old order, the others (songs added
      * since) after them as they are. The song that played then leads them: after going back a song
-     * it is upcoming again, and is not left at the end. Refused when fewer than half of its entries
+     * it is upcoming again, and is not left at the end. The upcoming songs before the first of these
+     * (going back two songs or more) stay at the front. Refused when fewer than half of its entries
      * are in the queue any more (it was replaced: a new playlist, a radio) or none is still to come
      * (they have played).
      */
@@ -717,6 +738,14 @@ public final class BestMix {
         List<Object> want = new ArrayList<>();
         java.util.Set<Object> taken = java.util.Collections.newSetFromMap(new java.util.IdentityHashMap<>());
         Object played = u.currentEntry();
+        // after going back two songs or more, the songs before the restored ones stay before them
+        java.util.Set<Object> ours = java.util.Collections.newSetFromMap(new java.util.IdentityHashMap<>());
+        ours.addAll(saved);
+        if (played != null) ours.add(played);
+        for (Object o : upcoming) {
+            if (ours.contains(o)) break;
+            if (taken.add(o)) want.add(o);
+        }
         if (played != null && up.contains(played) && taken.add(played)) want.add(played);
         for (Object o : saved) if (up.contains(o) && taken.add(o)) want.add(o);
         for (Object o : upcoming) if (!taken.contains(o)) want.add(o);

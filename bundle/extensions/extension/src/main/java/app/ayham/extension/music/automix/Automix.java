@@ -206,6 +206,11 @@ public final class Automix {
         main.postDelayed(Automix::readQueue, 1500);
     }
 
+    /** Best Mix and Restore wrote the queue: read again now (it runs on YT's queue thread after the write). */
+    static void refreshQueueNow() {
+        main.post(Automix::readQueue);
+    }
+
     private static void readQueue() {
         if (queueBusy) return;
         try {
@@ -469,6 +474,14 @@ public final class Automix {
         Engine e = engine;
         return e != null && e.running();
     }
+
+    /** Mixes being built (counted on the main thread): the engine is set only once one is armed. */
+    static volatile int building;
+
+    /** A mix is being built, armed or playing: its next song is fixed (Best Mix and Restore wait). */
+    static boolean mixAhead() {
+        return building > 0 || mixing();
+    }
     private static Object lastPlayer;
     private static double lastDur, lastPos;
 
@@ -598,13 +611,29 @@ public final class Automix {
         if (SystemClock.elapsedRealtime() < amx.buildRetryAt) return;
 
         amx.state = "building";
+        building++;
         Song me = amx;
         Object outPlayer = player;
         String inId = next;
         new Thread(() -> {
-            Mix mix = loop ? Mix.loop(lp, id, inId, dur) : Mix.blend(s.version == 3 ? kickLocked(p, id, inId) : p, id, inId, dur);
-            Engine built = Engine.build(app, mix, listener);
+            Mix mix;
+            Engine built;
+            try {
+                mix = loop ? Mix.loop(lp, id, inId, dur) : Mix.blend(s.version == 3 ? kickLocked(p, id, inId) : p, id, inId, dur);
+                built = Engine.build(app, mix, listener);
+            } catch (Throwable t) {
+                Log.w(TAG, "mix build failed", t);
+                main.post(() -> {
+                    building--;
+                    if (amx == me && me.state.equals("building")) {
+                        me.state = "idle";
+                        me.buildRetryAt = SystemClock.elapsedRealtime() + 5000;
+                    }
+                });
+                return;
+            }
             main.post(() -> {
+                building--;
                 if (amx != me || !me.state.equals("building")) {
                     if (built != null) built.abort("stale", false);
                     return;

@@ -459,14 +459,15 @@ public final class TrackMatcher {
         if (NEUTRAL_SEGMENTS.contains(String.join("", words))) return;
         // protocol.md §7, credit versions (ours): a bracketed "<credited artists> Version" names who sings
         // this release, not another take ("Mi Chico (Jason Derulo x Melody Version)" by DJ Goja, Jason
-        // Derulo & Melody); every other word must be a word of the row's own credit
+        // Derulo & Melody); every other word must be a word of the row's own credit. Artists are compared
+        // folded (§7 rule 5), so "(Beyonce Version)" by Beyoncé is her credit too
         if (artist != null && !artist.isEmpty() && words.size() > 1 && "version".equals(words.get(words.size() - 1))) {
-            Set<String> names = new java.util.HashSet<>(wordsOf(normalize(artist)));
+            Set<String> names = new java.util.HashSet<>(wordsOf(foldLatin(normalize(artist))));
             boolean any = false, all = true;
             for (String w : words.subList(0, words.size() - 1)) {
                 if (w.equals("x") || w.equals("and") || w.equals("vs")) continue;
                 any = true;
-                if (!names.contains(w)) all = false;
+                if (!names.contains(foldLatin(w))) all = false;
             }
             if (any && all) return;
         }

@@ -244,6 +244,23 @@ final class Engine {
         return r;
     }
 
+    /**
+     * An addon deck has the song's boost in its samples (AddonPcm.write); where our player can't
+     * have it (PlayerBoost: before Android 9, no effect made, or another app took it), the deck is
+     * turned down by the same amount, so the takeover and the hand-over keep the level heard.
+     */
+    private static void unboost(Region r, String id) {
+        app.ayham.extension.music.addons.AddonPrep.Prepared p = app.ayham.extension.music.addons.AddonPrep.get(id);
+        double db = p == null ? 0 : p.boostDb();
+        if (!PlayerBoost.wanted(db) || AddonDirect.boostHeard(id)) return;
+        float g = (float) Math.pow(10, -db / 20);
+        for (int i = 0; i < r.left.length; i++) {
+            r.left[i] *= g;
+            if (r.right != r.left) r.right[i] *= g;
+        }
+        Log.i(TAG, String.format(Locale.US, "%s: its deck %.2f dB down, as our player has no boost", id, db));
+    }
+
     /** The decks loaded and the renderers ready; null (logged) when the decoded audio doesn't cover the mix. */
     static Engine build(Context ctx, Mix m, Listener listener) {
         long hOut = 0, hIn = 0;
@@ -282,6 +299,8 @@ final class Engine {
             }
             Region ro = region(outPcm, m.out.needFrom, m.out.needTo);
             Region ri = region(inPcm, Math.max(0, m.in.needFrom), m.in.needTo);
+            if (ao != null) unboost(ro, m.outId);
+            if (ai != null) unboost(ri, m.inId);
             Engine e = new Engine(m, listener);
             e.inRegionEnd = ri.end();
             if (m.in.trackAt(m.elementAt) + 2 > e.inRegionEnd) {

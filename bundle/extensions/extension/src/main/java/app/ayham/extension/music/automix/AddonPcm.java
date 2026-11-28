@@ -131,7 +131,7 @@ public final class AddonPcm {
             t = Analyzer.Pcm.open(tf);
             // the decoder gave no audio (no format came, so nothing was written)
             if (h == null || t == null) throw new IOException("no deck audio decoded from " + p.id + "'s file");
-            // the boost toward YouTube's loudness, as our player has it (PlayerBoost, a gain and this limiter): in the samples.
+            // the boost toward YouTube's loudness, as our player has it (PlayerBoost, the same gain; its limiter has this ceiling): in the samples.
             // The fit's boost keeps the true peak at -1 dBTP, so the limiter is only a safety net
             double db = p.boostDb();
             if (PlayerBoost.wanted(db)) {

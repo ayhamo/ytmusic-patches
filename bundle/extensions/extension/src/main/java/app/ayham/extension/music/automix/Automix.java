@@ -805,26 +805,13 @@ public final class Automix {
         ov = MixOverride.normalize(ov);
         synchronized (Automix.class) {
             java.util.LinkedHashMap<String, MixOverride> m = overrides();
-            MixOverride was = m.get(pairKey);
-            if (ov != null && ov.lock && (was == null || !was.lock)) {
-                int locked = 0;
-                for (MixOverride o : m.values()) if (o.lock) locked++;
-                if (locked >= MixOverride.MAX_LOCKED) return MixOverride.MAX_LOCKED + " pairs are locked already: unlock one first"; // (editor.md §2, exact)
-            }
-            m.remove(pairKey);
+            String refused = MixOverride.lockRefused(m, pairKey, ov);
+            if (refused != null) return refused;
             if (ov != null) {
                 ov.engine = settings().version == 3 ? 3 : 2;
                 ov.savedAt = System.currentTimeMillis();
-                m.put(pairKey, ov);
             }
-            int unlocked = 0;
-            for (MixOverride o : m.values()) if (!o.lock) unlocked++;
-            for (java.util.Iterator<MixOverride> it = m.values().iterator(); unlocked > MixOverride.MAX_UNLOCKED && it.hasNext(); ) {
-                if (!it.next().lock) {
-                    it.remove();
-                    unlocked--;
-                }
-            }
+            MixOverride.keep(m, pairKey, ov);
             try {
                 java.util.Map<String, Object> o = new java.util.LinkedHashMap<>();
                 for (java.util.Map.Entry<String, MixOverride> e : m.entrySet()) o.put(e.getKey(), e.getValue().toJson());

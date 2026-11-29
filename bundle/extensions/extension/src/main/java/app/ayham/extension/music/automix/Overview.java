@@ -209,6 +209,27 @@ public final class Overview {
         return !Double.isNaN(lane == 0 ? outTrack(t) : inTrack(t));
     }
 
+    /**
+     * Whether song [lane] (0: the playing one) is drawn dimmed at mix time t (§14 rule 3): by the
+     * window, not by what the decks play. The playing song after the window, the next song before
+     * it; the playing song before the window and the next song after it in full colour. (A loop
+     * mix's A goes quiet at its release, inside the window, and a late B entry comes in inside it:
+     * both stay in full colour there.)
+     */
+    public boolean dimmed(int lane, double t) {
+        return lane == 0 ? t > D : t < 0;
+    }
+
+    /**
+     * The stretch of the mix's clock the drawing shows, {t0, t1}: the window [0, D] with a pad each
+     * side (4 s, or 24% of D when longer), of which the part [f0, f1] (fractions of the whole) is in
+     * view when zoomed.
+     */
+    public static double[] span(double D, double f0, double f1) {
+        double pad = Math.max(4, D * 0.24), all = D + 2 * pad;
+        return new double[]{-pad + f0 * all, -pad + f1 * all};
+    }
+
     /** Where the mix starts on the playing song's clock: the loop's start, else the blend's mix-out. */
     public double start() {
         return loop != null ? loop.out.loopStart : plan.mixOutTrackTime;

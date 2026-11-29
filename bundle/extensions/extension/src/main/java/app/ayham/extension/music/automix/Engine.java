@@ -373,17 +373,49 @@ final class Engine {
                     return;
                 }
                 long now = Automix.position(outPlayer);
-                if (now >= at - 3000 && now < at - 600) {
+                boolean paused = app.ayham.extension.music.features.Features.ytSessionPaused()
+                        || app.ayham.extension.music.features.Features.ytTapPaused();
+                int step = armStep(now, at, paused);
+                if (step == ARM_START) {
                     start();
                     return;
                 }
-                if (now >= at - 600) {
+                if (step == ARM_PASSED) {
                     finish(false, "the takeover point passed before the engine was up (" + now + " ms)");
                     return;
+                }
+                if (paused && now >= at - 3000 && !pauseLogged) {
+                    pauseLogged = true;
+                    Log.i(TAG, "mix armed at " + now + " ms with YT paused: the engine starts once YT plays");
                 }
                 main.postDelayed(this, 50);
             }
         });
+    }
+
+    private boolean pauseLogged;
+
+    static final int ARM_WAIT = 0, ARM_START = 1, ARM_PASSED = -1;
+
+    /**
+     * arm's step at YT's position [now] ms for a takeover at [at] ms: the engine starts 3 s to 0.6 s
+     * ahead; past that the point has passed. While YT is paused it waits: a paused player gives the
+     * decks no clock, and an engine started then was aborted 8 s later ("no clock"), planned again
+     * and started again, a new audio session every 8 s for as long as the pause lasted (Vaina Loca's
+     * loop mix after ■, emulator 2026-11-29).
+     */
+    static int armStep(long now, long at, boolean ytPaused) {
+        if (now >= at - 600) return ARM_PASSED;
+        if (ytPaused || now < at - 3000) return ARM_WAIT;
+        return ARM_START;
+    }
+
+    /** The decks' watchdog: no clock from YT this long after the engine started, counting only time YT played. */
+    static final long NO_CLOCK_MS = 8000;
+
+    /** The watchdog's new start: while YT reads paused before the clock lock, the wait starts again. */
+    static long noClockFrom(long startedAt, long now, boolean ytPaused) {
+        return ytPaused ? now : startedAt;
     }
 
     private long startedAt;
@@ -836,7 +868,10 @@ final class Engine {
         }
         double heard = heardFrames();
         // the decks never got on YT's clock: no takeover happened, YT plays on (and nothing stays held)
-        if (offsetFrames == Long.MIN_VALUE && !tookOver && android.os.SystemClock.uptimeMillis() - startedAt > 8000) {
+        // (a paused YT gives no clock: that time doesn't count)
+        if (offsetFrames == Long.MIN_VALUE && !tookOver)
+            startedAt = noClockFrom(startedAt, SystemClock.uptimeMillis(), app.ayham.extension.music.features.Features.ytSessionPaused());
+        if (offsetFrames == Long.MIN_VALUE && !tookOver && SystemClock.uptimeMillis() - startedAt > NO_CLOCK_MS) {
             abort("no clock from the audio track or YT's player within 8 s", true);
             return;
         }

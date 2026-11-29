@@ -70,8 +70,19 @@ public final class Waves {
     private static final Map<String, Long> busy = new HashMap<>();
     /** id → the overview's redraw once the waveform being made is in place. */
     private static final Map<String, Runnable> waiting = new HashMap<>();
+    /** Songs whose last try made no waveform (no decoded audio yet, or a file that breaks it): tried again, not waited on. */
+    private static final java.util.Set<String> none = new java.util.HashSet<>();
 
     private Waves() {
+    }
+
+    /**
+     * Whether the song's waveform is drawn or known not to come for now (its last try made none):
+     * the overview's play button and length pill wait for it (editor.md §14 rules 6, 7), not shown
+     * over an empty window while a waveform is still made, as on a first open. Main thread.
+     */
+    public static boolean settled(String id) {
+        return id == null || cache.containsKey(id) || none.contains(id);
     }
 
     /** The song's waveform, or null while it is made (then [ready] runs on the main thread once it is). */
@@ -108,7 +119,10 @@ public final class Waves {
         if (until != null && now < until) return null;
         busy.put(id, now + 5000);
         Context c = Automix.context();
-        if (c == null) return null;
+        if (c == null) {
+            none.add(id);
+            return null;
+        }
         long asked = now;
         new Thread(() -> {
             Wave made = null;
@@ -123,11 +137,13 @@ public final class Waves {
             boolean failed = broke;
             main.post(() -> {
                 if (done == null) {
+                    none.add(id);
                     // not decoded (yet): tried again in 5 s; a file that breaks it, in a minute (asked each tick ahead)
                     if (failed) busy.put(id, android.os.SystemClock.uptimeMillis() + 60_000);
                     return;
                 }
                 busy.remove(id);
+                none.remove(id);
                 done.how = why;
                 cache.put(id, done);
                 Runnable r = waiting.remove(id);

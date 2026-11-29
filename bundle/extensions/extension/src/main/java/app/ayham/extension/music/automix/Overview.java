@@ -225,8 +225,20 @@ public final class Overview {
         double lead = plan == null && loop == null ? 0 : start() - previewAt;
         boolean mixing = !Double.isNaN(left) && left <= 0 && -left <= D, near = left > 0 && left <= lead + 1;
         if (mixing || near) return paused ? "resume" : "stop";
-        if (editable && !provisional && previewAt > 0 && !Double.isNaN(left)) return paused ? "resume" : "preview";
+        // a stand-in fade is editable and plays if the analysis doesn't land in time: it has its Preview
+        // too (§6 greys it only with no mix planned; rule 6 hides it only with nothing editable)
+        if (editable && previewAt > 0 && !Double.isNaN(left)) return paused ? "resume" : "preview";
         return "";
+    }
+
+    /**
+     * The length pill's top (§14 rule 7) in a drawing [h] high whose window ends [edge] above its
+     * foot: centred on the window's bottom edge, half over it, but never past the [room] under the
+     * drawing (it was cut there, only the top half of its text showing).
+     */
+    public static float pillTop(float h, float edge, float pillH, float room) {
+        float centred = h - edge - pillH / 2f;
+        return Math.max(0, Math.min(centred, h + room - pillH));
     }
 
     /**

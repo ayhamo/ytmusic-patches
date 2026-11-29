@@ -114,4 +114,68 @@ public class OverviewFixesTest {
         assertFalse(o.heard(1, -1));
         assertTrue(o.heard(1, o.D + 5));
     }
+
+    /**
+     * §14 rule 3 draws by the window, not the volume: on a loop mix A stays in full colour up to the
+     * window's end (past its release, where its volume is 0), B in full colour from the window's start.
+     */
+    @Test
+    public void aLoopMixIsDimmedOutsideItsWindowOnly() {
+        Overview o = new Overview();
+        o.loop = PlannerTest.loopPlan();
+        o.x = Planner.loopSchedule(o.loop, 0);
+        o.curves = Curves.loop(o.loop);
+        o.D = o.x.elementAt;
+        assertTrue("A's release is inside the window", o.x.releaseAt < o.D - 0.5);
+        for (double t = -10; t < 0; t += 0.25) {
+            assertFalse("A before the window, " + t, o.dimmed(0, t));
+            assertTrue("B before the window, " + t, o.dimmed(1, t));
+        }
+        for (double t = 0; t <= o.D; t += 0.25) {
+            assertFalse("A in the window, " + t, o.dimmed(0, t));
+            assertFalse("B in the window, " + t, o.dimmed(1, t));
+        }
+        assertFalse("A past its release, still in the window", o.dimmed(0, (o.x.releaseAt + o.D) / 2));
+        for (double t = o.D + 0.25; t < o.D + 10; t += 0.25) {
+            assertTrue("A after the window, " + t, o.dimmed(0, t));
+            assertFalse("B after the window, " + t, o.dimmed(1, t));
+        }
+    }
+
+    /** A late B entry (mix-file.md rule 2) comes in inside the window: B is in full colour there all the same. */
+    @Test
+    public void aLateEntryIsNotDimmedInsideTheWindow() {
+        Overview o = new Overview();
+        o.plan = plan(126);
+        o.plan.inDelaySec = 3;
+        o.curves = o.plan.curves;
+        o.D = o.plan.durationSec;
+        assertFalse(o.heard(1, 1));
+        assertFalse(o.dimmed(1, 1));
+        assertTrue(o.dimmed(1, -0.01));
+        assertFalse(o.dimmed(0, o.D));
+        assertTrue(o.dimmed(0, o.D + 0.01));
+    }
+
+    /**
+     * The drawing's clock span (the window and a pad each side): the play button and the pill are
+     * placed from it before the first draw, so the window's middle is known from the width alone.
+     */
+    @Test
+    public void theDrawingSpansTheWindowAndAPadEachSide() {
+        double[] s = Overview.span(34.4, 0, 1);
+        double pad = 34.4 * 0.24;
+        assertEquals(-pad, s[0], 1e-9);
+        assertEquals(34.4 + pad, s[1], 1e-9);
+        // the window's middle is the drawing's middle when not zoomed
+        assertEquals(0.5, (34.4 / 2 - s[0]) / (s[1] - s[0]), 1e-9);
+        // a short mix: 4 s each side
+        double[] short4 = Overview.span(10, 0, 1);
+        assertEquals(-4, short4[0], 1e-9);
+        assertEquals(14, short4[1], 1e-9);
+        // zoomed to the middle half
+        double[] z = Overview.span(10, 0.25, 0.75);
+        assertEquals(-4 + 0.25 * 18, z[0], 1e-9);
+        assertEquals(-4 + 0.75 * 18, z[1], 1e-9);
+    }
 }

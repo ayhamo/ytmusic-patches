@@ -53,7 +53,7 @@ import app.ayham.extension.music.automix.Waves;
 /**
  * The Automix overview and transition editor (the YT Music Extension's automix-overview.js,
  * spec/automix/editor.md): the coming mix, or the one playing, drawn on its own clock. Each song
- * gets a 3-band waveform in Spotify's colours (low, mid, high), dimmed where it is not heard; the mix
+ * gets a 3-band waveform in Spotify's colours (low, mid, high), dimmed outside the mix window; the mix
  * is a lighter window with its beat grid and each song's volume, EQ and filter lanes from the plan
  * (editor.md §14, the look of Spotify's editor). For each pair:
  * a preset (or custom lanes under "Customize"), beat match, a length, and the window (each song
@@ -81,7 +81,7 @@ final class MixOverview {
     private static final int VOLUME = 0xFF41ADDF, EQ = 0xFFFFD035, EFFECT = 0xFFEF97FF, FX = 0xFFDADADA, LOOPING = 0xFFFFA500;
     /** Each lane's colour, in LANES' order. */
     private static final int[] LANE_COLORS = {VOLUME, EQ, EFFECT, FX, LOOPING};
-    /** Audio that is not heard (§14 rule 3). */
+    /** A song outside the mix window (§14 rule 3: the playing song after it, the next before it). */
     private static final float OUTSIDE_ALPHA = 0.25f;
     /** The bands as drawn: heard, and dimmed onto the card (opaque, so overlapping bands don't show through each other). */
     private static final int[] BAND_COLORS = {LOW, MID, MID_EDGE, HIGH};
@@ -126,7 +126,23 @@ final class MixOverview {
         pdrag = null;
         pendingDrawPair = null;
         undo.clear();
+        placed = false;
+        layoutPair = null;
+        sheet = null;
     }
+
+    /**
+     * Whether the play button and the pill have been put on the window (place): until then they stay
+     * hidden, so they never show at their default place, the drawing's top-left corner.
+     */
+    private static boolean placed;
+    /** What controls() wants shown for the pill and the play button (shown once placed). */
+    private static int pillWant = View.INVISIBLE, playWant = View.INVISIBLE;
+    /** The pair the sheet was laid out for (SteadyLayout.newPair), and how many times it was laid out again. */
+    private static String layoutPair;
+    private static int layoutGen;
+    /** The card holding the sheet (its height only grows while one pair shows: SteadyLayout). */
+    private static LinearLayout sheet;
 
     private static TextView sub, msg, clock, note, play, pill, workText, lock, reset, badge, winReset, customToggle;
     private static LinearLayout songOut, songIn, work, customBox;
@@ -211,7 +227,10 @@ final class MixOverview {
         close.setPadding(dp(a, 12), 0, dp(a, 4), 0);
         close.setOnClickListener(v -> d.dismiss());
         close.setContentDescription("Close");
-        head.addView(close);
+        // at the head's top, not centred on it: a subtitle on more lines doesn't move it down
+        LinearLayout.LayoutParams cl = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        cl.gravity = Gravity.TOP;
+        head.addView(close, cl);
         card.addView(head);
 
         // editor.md §14 rule 2: the playing song's row above the waveforms, the next song's below
@@ -498,14 +517,20 @@ final class MixOverview {
 
         // the sheet sits on the bottom: it only grows while open, so nothing in it moves down under a
         // finger when a shorter note or warning comes (SteadyLayout)
+        // (a hold posted before the sheet was laid out again for another pair is dropped: newLayout)
         card.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or, ob) -> {
-            int keep = SteadyLayout.hold(v.getMinimumHeight(), b - t);
-            if (keep != v.getMinimumHeight()) v.post(() -> v.setMinimumHeight(keep));
+            int keep = SteadyLayout.hold(v.getMinimumHeight(), b - t), gen = layoutGen;
+            if (keep != v.getMinimumHeight()) v.post(() -> {
+                if (gen == layoutGen) v.setMinimumHeight(keep);
+            });
         });
         sub.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or, ob) -> {
-            int keep = SteadyLayout.hold(v.getMinimumHeight(), b - t);
-            if (keep != v.getMinimumHeight()) v.post(() -> v.setMinimumHeight(keep));
+            int keep = SteadyLayout.hold(v.getMinimumHeight(), b - t), gen = layoutGen;
+            if (keep != v.getMinimumHeight()) v.post(() -> {
+                if (gen == layoutGen) v.setMinimumHeight(keep);
+            });
         });
+        sheet = card;
 
         // a tall editor on a short screen scrolls; the drawing keeps its drags (MixView asks the parent)
         ScrollView scroll = new ScrollView(a);
@@ -525,10 +550,28 @@ final class MixOverview {
             if (dialog == d) forget();
             Log.i(TAG, "overview closed");
         });
+        // the play button and the pill are put on the window just before each draw, from the drawing's
+        // laid-out width (not from the last frame's): the first frame has them in place, never at the
+        // drawing's top-left corner while the window's place is not known yet
+        MixView mv = view;
+        view.getViewTreeObserver().addOnPreDrawListener(() -> {
+            if (view == mv && mv.s != null) place(mv.s);
+            return true;
+        });
         dialog = d;
         songsSig = "";
         refusedNote = "";
         playMode = "";
+        placed = false;
+        layoutPair = null;
+        pillWant = playWant = View.INVISIBLE;
+        // the sheet filled before its first layout (rows, texts, chips): it is laid out once, as it
+        // stays, rather than first without them and then again
+        try {
+            render(Automix.overview());
+        } catch (Throwable t) {
+            Log.w(TAG, "overview first frame failed", t);
+        }
         d.show();
         main.post(MixOverview::frame);
     }
@@ -1294,10 +1337,20 @@ final class MixOverview {
         main.postDelayed(MixOverview::frame, FRAME_MS);
     }
 
+    /** The sheet laid out again as on a fresh open: nothing held from the last pair. */
+    private static void newLayout() {
+        layoutGen++;
+        sub.setMinimumHeight(0);
+        work.setVisibility(View.GONE);
+        if (sheet != null) sheet.setMinimumHeight(0);
+        placed = false;
+    }
+
     private static void work(Overview s) {
         boolean on = s.waiting != null;
-        // once shown it keeps its room (invisible, not gone): the chips below don't jump up when it ends
-        if (on != (work.getVisibility() == View.VISIBLE)) work.setVisibility(on ? View.VISIBLE : View.INVISIBLE);
+        // gone when it ends, as on a fresh open: kept invisible it left an empty gap under the next song's row
+        // after the overview moved on to another pair ("Looking for a loop mix…", emulator 2026-11-29)
+        if (on != (work.getVisibility() == View.VISIBLE)) work.setVisibility(on ? View.VISIBLE : View.GONE);
         if (!on) return;
         workBar.setVisibility(s.waitNoBar ? View.GONE : View.VISIBLE);
         if (s.waitNoBar) {
@@ -1311,6 +1364,10 @@ final class MixOverview {
     }
 
     private static void render(Overview s) {
+        // another pair while open (a mix finished, the next song's plan came): the heights held for the
+        // last pair (the sheet's, the subtitle's, the progress row's room) go, as on a fresh open
+        if (SteadyLayout.newPair(layoutPair, s.pairKey)) newLayout();
+        if (s.pairKey != null) layoutPair = s.pairKey;
         work(s);
         if (s.why != null) {
             sub.setText(s.why);
@@ -1341,10 +1398,23 @@ final class MixOverview {
         set(clock, c);
     }
 
+    /** The pill and the play button as controls() wants them, once they are on the window (hidden till then). */
+    private static void overlays() {
+        int pv = placed ? pillWant : View.INVISIBLE, bv = placed ? playWant : View.INVISIBLE;
+        if (pill.getVisibility() != pv) pill.setVisibility(pv);
+        if (play.getVisibility() != bv) play.setVisibility(bv);
+    }
+
     /** The play button centred on the window between the songs, the pill on its bottom edge (§14 rules 6, 7). */
     private static void place(Overview s) {
+        if (view == null || pill == null || play == null) return;
         float cx = view.windowMid();
-        if (Float.isNaN(cx)) return;
+        if (Float.isNaN(cx)) {
+            // the window's place isn't known (not laid out yet, nothing drawn): hidden, not at the corner
+            placed = false;
+            overlays();
+            return;
+        }
         int w = view.getWidth(), h = view.getHeight();
         float d = view.getResources().getDisplayMetrics().density;
         // kept on the drawing when the window is zoomed or scrolled past its edge
@@ -1360,6 +1430,10 @@ final class MixOverview {
         // the window ends 2 dp above the drawing's foot; the pill whole inside the room under it
         int room = pill.getParent() instanceof View ? ((View) pill.getParent()).getPaddingBottom() : 0;
         pill.setTranslationY(Math.round(Overview.pillTop(h, 2 * d, ph, room)));
+        if (!placed) {
+            placed = true;
+            overlays();
+        }
     }
 
     private static void set(TextView t, String s) {
@@ -1404,8 +1478,7 @@ final class MixOverview {
         boolean drawing = drawOn(s);
         // §14 rules 6, 7: not over an empty window while a waveform is still made (a first open)
         boolean waves = s.why == null && Waves.settled(s.fromId) && Waves.settled(s.toId);
-        int pv = has && pair && !drawing && waves ? View.VISIBLE : View.INVISIBLE;
-        if (pill.getVisibility() != pv) pill.setVisibility(pv);
+        pillWant = has && pair && !drawing && waves ? View.VISIBLE : View.INVISIBLE;
         boolean winOn = windowEditable(s);
         boolean hasWin = ov != null && (ov.out != null || ov.in != null);
         for (TextView c : nudgeChips) enable(c, winOn);
@@ -1430,10 +1503,11 @@ final class MixOverview {
         String mode = drawing || !waves ? "" : playModeOf(s);
         if (!mode.equals(playMode)) {
             playMode = mode;
-            play.setVisibility(mode.isEmpty() ? View.INVISIBLE : View.VISIBLE);
             play.setText(mode.equals("stop") ? STOP_GLYPH : PLAY_GLYPH);
             play.setContentDescription(mode.equals("stop") ? "Pause" : mode.equals("resume") ? "Play" : "Preview: jump to just before the mix");
         }
+        playWant = mode.isEmpty() ? View.INVISIBLE : View.VISIBLE;
+        overlays();
 
         String n = "";
         Drag d = drag;
@@ -1753,15 +1827,14 @@ final class MixOverview {
             Overview o = s;
             int w = getWidth(), h = getHeight();
             if (o == null || o.why != null || w == 0 || h == 0) return;
-            double pad = Math.max(4, o.D * 0.24);
             if (!java.util.Objects.equals(zoomPair, o.pairKey)) {
                 zoomPair = o.pairKey;
                 f0 = 0;
                 f1 = 1;
             }
-            double all = o.D + 2 * pad;
-            t0 = -pad + f0 * all;
-            t1 = -pad + f1 * all;
+            double[] span = Overview.span(o.D, f0, f1);
+            t0 = span[0];
+            t1 = span[1];
             Waves.Wave wa = Waves.get(o.fromId, () -> sig = ""), wb = Waves.get(o.toId, () -> sig = "");
             String want = o.pairKey + "|" + o.style() + "|" + (o.plan != null ? String.format(Locale.ROOT, "%.2f|%.2f|%s", o.plan.mixOutTrackTime, o.plan.mixInTrackTime, o.plan.preset) : o.loop.out.loopStart)
                     + "|" + String.format(Locale.ROOT, "%.2f", o.D) + "|" + o.bars() + "|" + w + "x" + h + "|" + (wa != null) + (wb != null) + "|" + o.provisional
@@ -1830,8 +1903,13 @@ final class MixOverview {
         float windowMid() {
             Overview o = s;
             int w = getWidth();
-            if (o == null || o.why != null || w == 0 || !(t1 > t0)) return Float.NaN;
-            return (X(0, w) + X(o.D, w)) / 2;
+            if (o == null || o.why != null || w == 0 || getHeight() == 0) return Float.NaN;
+            // from the laid-out width and the plan, not from the last draw (t0, t1): known before the
+            // first draw, and right on the frame a new pair comes (its zoom starts out, as onDraw has it)
+            boolean same = java.util.Objects.equals(zoomPair, o.pairKey);
+            double[] span = Overview.span(o.D, same ? f0 : 0, same ? f1 : 1);
+            if (!(span[1] > span[0])) return Float.NaN;
+            return (float) (((0 - span[0]) + (o.D - span[0])) / 2 / (span[1] - span[0]) * w);
         }
 
         // ----- the drawing's points (automix-overview.js hitOf, pointAt, pointStart/Move, pointDelete, drawPoints)
@@ -2021,9 +2099,10 @@ final class MixOverview {
                     double ta = track(o, lane, T(x, w)) + sh, tb = track(o, lane, T(x + step, w)) + sh;
                     double from = Math.min(tt, Double.isNaN(ta) ? tt : ta), to = Math.max(tt, Double.isNaN(tb) ? tt : tb);
                     if (!wave.peaks(from, to, v)) continue;
-                    // dimmed only where it is not heard: the playing song after the window, the next song
-                    // before it (and before a late entry); on the mix's clock, so a drag keeps it at the window's edge
-                    int[] colors = o.heard(lane, t) ? BAND_COLORS : BAND_DIM;
+                    // dimmed outside the window (§14 rule 3): the playing song after it, the next song
+                    // before it; by the window, not the volume (a loop mix's A goes quiet inside it). On
+                    // the mix's clock, so a drag keeps the dimmed part at the window's edge
+                    int[] colors = o.dimmed(lane, t) ? BAND_DIM : BAND_COLORS;
                     for (int k = 0; k < 3; k++) {
                         float amp = v[k] * half;
                         if (amp < 0.5f) continue;

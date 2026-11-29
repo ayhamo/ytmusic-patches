@@ -613,7 +613,7 @@ public final class Automix {
                 ? Planner.plan(s, id, next, from, to, dur, pos, pos + EARLIEST_LEAD, sung, pick, sOut, sIn, true) : null;
         Planner.Plan p = curator != null && curator.curator ? curator : usual;
         boolean loop = lp != null && choice.loop && lp.out.loopStart > pos + EARLIEST_LEAD;
-        amx.choice = lp != null ? choice.why : null;
+        amx.choice = lp != null ? choiceWhy(choice, loop, lp.out.loopStart) : null;
         double takeover = loop ? lp.out.loopStart : p.mixOutTrackTime - Mix.HAND_LEAD * Mix.leadRate(p) - (p.style.equals("blend") ? p.rampSongSec : 0);
         String shown = (loop ? lp.toString() : p.toString()) + (amx.choice != null ? " [" + amx.choice + "]" : "");
         if (!shown.equals(amx.shown)) {
@@ -763,6 +763,7 @@ public final class Automix {
     public static boolean pauseMix() {
         Engine e = engine;
         if (e == null || !e.running() || !e.tookOverOnce()) return false;
+        ourPauseAt = SystemClock.uptimeMillis();
         Context c = context();
         if (c == null || e.loopHolding()) {
             e.stopNow("paused");
@@ -788,11 +789,47 @@ public final class Automix {
         return true;
     }
 
+    /**
+     * Why the loop mix or the blend plays, as the overview's note shows it. The loop mix chosen but its
+     * loop already too close (or passed) from where the song stands plays the blend: its note says so,
+     * not the loop-vs-blend scores that chose the loop (after ■ in Vaina Loca's loop mix, phone,
+     * 2026-11-29: "Blend: loop 0.2403 vs blend 0.1705 (the blend needs 0.02 more)").
+     */
+    static String choiceWhy(Planner.Choice choice, boolean loopPlays, double loopStart) {
+        if (choice.loop && !loopPlays)
+            return String.format(Locale.US, "the loop mix starts at %.1f s, too soon from here", loopStart);
+        return choice.why;
+    }
+
     /** The longest the overview's ■ waits for YT's session to read paused before it stops the mix. */
     static final long PAUSE_STOP_MS = 1500;
 
+    /**
+     * The overview's own ■ (uptime), until YT's session reads it or its ▶; 0 for none. The mix it
+     * stopped is planned and armed again before the session says paused (phone, 2026-11-29: armed at
+     * 40.878, the session paused at 41.300), so the arm started the engine on a paused player.
+     */
+    private static volatile long ourPauseAt;
+
+    /** How long the overview's ■ counts as a pause before YT's session confirms it. */
+    static final long OUR_PAUSE_MS = 3000;
+
+    /** The overview's ■ is pressed and YT's session has not read paused yet. Engine.arm's pause check. */
+    static boolean ourPause() {
+        boolean session = Features.ytSessionPaused();
+        long at = ourPauseAt;
+        if (session && at != 0) ourPauseAt = 0; // confirmed: the session says it from here
+        return ourPauseHolds(at, SystemClock.uptimeMillis(), session);
+    }
+
+    /** ourPause's rule: a ■ at [at] holds for OUR_PAUSE_MS until the session reads paused. */
+    static boolean ourPauseHolds(long at, long now, boolean sessionPaused) {
+        return at > 0 && !sessionPaused && now - at < OUR_PAUSE_MS;
+    }
+
     /** The overview's ▶ and ■ with no mix heard: YT's own play or pause, as the listener's press. */
     public static void playerPlay(boolean play) {
+        ourPauseAt = play ? 0 : SystemClock.uptimeMillis();
         Context c = context();
         if (c != null) ytControls(c, t -> {
             if (play) t.play();

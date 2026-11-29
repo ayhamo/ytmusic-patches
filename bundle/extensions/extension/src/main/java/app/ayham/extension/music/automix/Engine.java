@@ -373,10 +373,14 @@ final class Engine {
                     return;
                 }
                 long now = Automix.position(outPlayer);
+                // the overview's own ■ counts at once: the mix it stopped is armed again before YT's
+                // session reads paused (phone, 2026-11-29: armed 0.4 s ahead of it, the engine started)
                 boolean paused = app.ayham.extension.music.features.Features.ytSessionPaused()
-                        || app.ayham.extension.music.features.Features.ytTapPaused();
+                        || app.ayham.extension.music.features.Features.ytTapPaused()
+                        || Automix.ourPause();
                 int step = armStep(now, at, paused);
                 if (step == ARM_START) {
+                    if (pauseLogged) Log.i(TAG, "YT plays at " + now + " ms: the armed mix's engine starts");
                     start();
                     return;
                 }
@@ -1009,7 +1013,7 @@ final class Engine {
         // hand over once the player is in time (or as late as the decoded audio allows)
         // ...but never mid-nudge: putting YT's speed back at the handover re-plans its audio as it is
         // unmuted, heard as a short cut (phone, 2026-11-17: x0.994 -> x1.000 2 ms before the unmute).
-        // A nudge ends (silent) within 1 s, then the speed settles 300 ms.
+        // A nudge ends (silent) within NUDGE_MAX_MS, then the speed settles 300 ms.
         boolean speedSettled = nudgeUntil == 0 && SystemClock.elapsedRealtime() - speedSetAt >= 300;
         boolean ready = aligned && speedSettled && mix >= m.elementAt - 0.3
                 // the stream deck lines up (silently) after the last nudge: up to 3 s for it
@@ -1620,13 +1624,10 @@ final class Engine {
             seek(want, base, now);
             return;
         }
-        // a speed nudge (no re-buffer): ~70% of the error over up to 1 s, at most 8% off the deck's
-        // rate; the player is silent until the handover, so its speed can move this much unheard
-        double T = 1;
-        double take = 0.7 * err;
-        float sp = (float) Math.max(0.92, Math.min(1.08, 1 - take / (T * 1000)));
-        long dur = Math.round(take / (1 - sp));
-        dur = Math.max(100, Math.min(Math.round(T * 1000), Math.abs(dur)));
+        // a speed nudge (no re-buffer): ~70% of the error, at most 8% off the deck's rate; the player
+        // is silent until the handover, so its speed can move this much unheard
+        float sp = nudgeRate(err);
+        long dur = nudgeMs(err, sp);
         nudge = sp;
         setSpeed = base * sp;
         speed(inPlayer, setSpeed);
@@ -1635,6 +1636,24 @@ final class Engine {
         nudgeEnds.put(inPlayer, nudgeUntil);
         nudges++;
         alignLog.append(String.format(Locale.US, " err %d ms -> x%.3f for %d ms;", err, sp, dur));
+    }
+
+    /** The longest nudge: a large error runs at the 8% cap this long instead of 1 s. */
+    static final long NUDGE_MAX_MS = 2500;
+
+    /** A nudge's speed for an error of [err] ms: ~70% of it over 1 s, at most 8% off the deck's rate. */
+    static float nudgeRate(long err) {
+        return (float) Math.max(0.92, Math.min(1.08, 1 - 0.7 * err / 1000.0));
+    }
+
+    /**
+     * How long the nudge at [sp] runs to take ~70% of [err] ms: 1 s while the rate is under its 8% cap,
+     * longer (up to NUDGE_MAX_MS) when the cap holds it back. Capped at 1 s, 287 ms after the seek took
+     * six steps (287, 239, 166, 107, 42, 20) and the hand-over was forced 8 s late (phone, 2026-11-29).
+     */
+    static long nudgeMs(long err, float sp) {
+        long d = Math.round(0.7 * err / (1 - sp));
+        return Math.max(100, Math.min(NUDGE_MAX_MS, Math.abs(d)));
     }
 
     private void seek(double want, float base, long now) {

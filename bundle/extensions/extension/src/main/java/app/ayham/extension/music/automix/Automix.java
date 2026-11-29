@@ -983,6 +983,7 @@ public final class Automix {
         }
         Planner.Plan plan = null;
         Planner.LoopPlan loop = null;
+        boolean done = false;
         if (live) {
             plan = e.m.plan;
             loop = e.m.loopPlan;
@@ -994,6 +995,7 @@ public final class Automix {
                 o.why = "Nothing queued after this song";
                 return o;
             }
+            done = id.equals(s.id) && "done".equals(s.state) && (!(s.dur > 0) || Math.abs(s.dur - curDur()) < 0.5);
             if (id.equals(s.id) && s.shown != null && !"done".equals(s.state) && (!(s.dur > 0) || Math.abs(s.dur - curDur()) < 0.5)) {
                 loop = s.loop;
                 plan = loop == null ? s.plan : null;
@@ -1052,7 +1054,7 @@ public final class Automix {
             }
         }
         if (plan == null && loop == null) {
-            o.why = live ? "A plain crossfade is playing" : "Planning the mix…";
+            o.why = noPlanWhy(live, done);
             return o;
         }
         o.live = live;
@@ -1102,6 +1104,18 @@ public final class Automix {
             if ("ready".equals(loopState) && lp != null && lp.none != null) o.loopNone = lp.none;
         }
         return o;
+    }
+
+    /**
+     * What the overview says with no plan to draw: a live mix with none is a plain crossfade; a song
+     * whose mix is over ("done": played, or cut short by going back, playback.md rule 1) plays on with
+     * no mix until it is played again from before its mix point (rule 2); else the plan is being made.
+     * "Planning the mix…" only then: it stood for good over a song left "done" (rule 2).
+     */
+    static String noPlanWhy(boolean live, boolean done) {
+        if (live) return "A plain crossfade is playing";
+        if (done) return "No mix from here: this song plays to its end, then the next one";
+        return "Planning the mix…";
     }
 
     /** Why [status] last returned null (the final phone pass looks for the line vanishing, item 6). */
@@ -1212,11 +1226,29 @@ public final class Automix {
             // the moves heard, for "no effect three times running": only a mix that played to its end counts
             Planner.ended(e.m.loopPlan != null ? "loop" : Planner.moveOf(e.m.plan), ok, e.handedOver());
             if (amx.id.equals(e.m.outId)) {
-                // not started (a seek past its takeover): planned again from here; else this song is done
-                amx.state = e.tookOverOnce() ? "done" : "idle";
+                amx.state = stateAfterMix(e.tookOverOnce(), ok, e.calledOffByListener(), e.askedNext());
+                if (amx.state.equals("idle") && e.tookOverOnce()) Log.i(TAG, "the listener called the mix off on " + amx.id + ": planned again from where it is");
             }
         }
     };
+
+    /**
+     * The song's state once its mix ends: "done" (no mix planned for it again until rule 2 sees it
+     * played from before its mix point) or "idle" (planned again from where it is now).
+     * <ul>
+     * <li>not taken over (a seek past its takeover): planned again from here;</li>
+     * <li>played to its end, or cut short by the queue (going back, rule 1; a skip): done;</li>
+     * <li>called off by the listener on the playing song, before our Next (their pause, rule 5; their
+     * seek): not marked (rule 2, "a mix the listener calls off never marks the outgoing song"), so
+     * planned again from where the player is. It had stayed "done" past its mix point, and the
+     * overview said "Planning the mix…" for good (2026-11-29, ■ 7 s into Vaina Loca's loop mix).</li>
+     * </ul>
+     */
+    static String stateAfterMix(boolean tookOver, boolean ok, boolean byListener, boolean askedNext) {
+        if (!tookOver) return "idle";
+        if (!ok && byListener && !askedNext) return "idle";
+        return "done";
+    }
 
     /** Each song's sung spans from synced lyrics, or null (the vocal mask) when it has none. */
     private static Planner.Sung sung(String id, String next) {

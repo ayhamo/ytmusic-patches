@@ -941,6 +941,7 @@ final class Engine {
                 lastSeekCheck = now;
                 long p = Automix.position(outPlayer);
                 if (p >= 0 && Math.abs(p - ytSongAt(m.takeoverSong, mix, ytRate()) * 1000) > 1500) {
+                    byListener = true;
                     abort("the playing song was seeked", true);
                     return;
                 }
@@ -1302,6 +1303,7 @@ final class Engine {
     void stopNow(String why) {
         if (stop || finished || stopping) return;
         stopping = true;
+        byListener = true;
         Log.i(TAG, "mix stopped: " + why);
         holding = false;
         released = null;
@@ -1334,7 +1336,14 @@ final class Engine {
     }
 
     private volatile boolean stopping;
+    /** The listener called the mix off on the playing song (their pause, rule 5; their seek): not marked (rule 2). */
+    private volatile boolean byListener;
     static final double PAUSE_FADE_SEC = 0.1;
+
+    /** Whether the listener called this mix off (a pause or a seek of theirs), not the mix failing on its own. */
+    boolean calledOffByListener() {
+        return byListener;
+    }
 
     private final ClockWatch clockWatch = new ClockWatch();
 

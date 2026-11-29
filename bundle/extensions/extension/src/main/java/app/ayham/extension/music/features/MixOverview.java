@@ -221,8 +221,11 @@ final class MixOverview {
         // the well: the drawing, or why there is none; the play button and the length pill over it
         android.widget.FrameLayout well = new android.widget.FrameLayout(a);
         // room under the drawing for the half of the pill below the window's bottom edge (rule 7)
-        well.setPadding(0, 0, 0, dp(a, 14));
+        // (not clipped to the padding: the pill's lower half is drawn in it; clipped there, only the top
+        // half of its text showed)
+        well.setPadding(0, 0, 0, dp(a, 18));
         well.setClipChildren(false);
+        well.setClipToPadding(false);
         view = new MixView(a);
         well.addView(view, new android.widget.FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(a, 200)));
         msg = text(a, "", 14, 0xFFB3B3B3, false);
@@ -1354,8 +1357,9 @@ final class MixOverview {
         float pw = pill.getMeasuredWidth(), ph = pill.getMeasuredHeight();
         float px = Math.min(w - pw / 2f, Math.max(pw / 2f, x));
         pill.setTranslationX(Math.round(px - pw / 2f));
-        // the window ends 2 dp above the drawing's foot
-        pill.setTranslationY(Math.round(h - 2 * d - ph / 2f));
+        // the window ends 2 dp above the drawing's foot; the pill whole inside the room under it
+        int room = pill.getParent() instanceof View ? ((View) pill.getParent()).getPaddingBottom() : 0;
+        pill.setTranslationY(Math.round(Overview.pillTop(h, 2 * d, ph, room)));
     }
 
     private static void set(TextView t, String s) {
@@ -1398,7 +1402,9 @@ final class MixOverview {
         // (hidden while a curve is drawn: the button and the pill sit over the window, on its points; INVISIBLE,
         // not GONE, so they keep their size and show at their place the frame they come back)
         boolean drawing = drawOn(s);
-        int pv = has && pair && !drawing ? View.VISIBLE : View.INVISIBLE;
+        // §14 rules 6, 7: not over an empty window while a waveform is still made (a first open)
+        boolean waves = s.why == null && Waves.settled(s.fromId) && Waves.settled(s.toId);
+        int pv = has && pair && !drawing && waves ? View.VISIBLE : View.INVISIBLE;
         if (pill.getVisibility() != pv) pill.setVisibility(pv);
         boolean winOn = windowEditable(s);
         boolean hasWin = ov != null && (ov.out != null || ov.in != null);
@@ -1421,7 +1427,7 @@ final class MixOverview {
         boolean custom = ov != null;
         if (custom != (badge.getVisibility() == View.VISIBLE)) badge.setVisibility(custom ? View.VISIBLE : View.GONE);
         // §14 rule 6: the play button's mode (Preview, ■, ▶)
-        String mode = drawing ? "" : playModeOf(s);
+        String mode = drawing || !waves ? "" : playModeOf(s);
         if (!mode.equals(playMode)) {
             playMode = mode;
             play.setVisibility(mode.isEmpty() ? View.INVISIBLE : View.VISIBLE);

@@ -62,6 +62,20 @@ final class LyricTiming {
     private LyricTiming() {
     }
 
+    /** "Morphe's are for another song" said once per pair of songs. */
+    private static final Once otherSongSaid = new Once();
+
+    /** A line said once for each key in a row: true the first time a key comes, false while it repeats. */
+    static final class Once {
+        private String last;
+
+        boolean first(String key) {
+            if (key.equals(last)) return false;
+            last = key;
+            return true;
+        }
+    }
+
     private static void init() throws Exception {
         if (ready) return;
         Class<?> m = Class.forName(MANAGER);
@@ -114,7 +128,8 @@ final class LyricTiming {
             // Morphe's id can be empty: unknown, not another song's
             Object lv = lyricsVideo == null ? null : lyricsVideo.get(m);
             if (lv != null && !String.valueOf(lv).isEmpty() && videoId != null && !videoId.equals(String.valueOf(lv))) {
-                Log.i(TAG, "synced lines for " + videoId + ": Morphe's are for " + lyricsVideo.get(m));
+                // once per pair: asked every second for a whole song, it was logged every second
+                if (otherSongSaid.first(videoId + ">" + lv)) Log.i(TAG, "synced lines for " + videoId + ": Morphe's are for " + lv);
                 return null;
             }
             List<?> ls = (List<?>) lines.invoke(lyr);

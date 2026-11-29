@@ -93,7 +93,11 @@ final class Analyzer {
         if (id == null || id.isEmpty()) return;
         ctx = c.getApplicationContext();
         String s = status.get(id);
-        if ("ready".equals(s) && pcmReady(id)) return;
+        if ("ready".equals(s) && pcmReady(id)) {
+            // the playing or next song: its overview waveform made ahead (a no-op once it is cached)
+            Waves.prewarm(id);
+            return;
+        }
         if ("tooLong".equals(s)) return;
         if ("failed".equals(s)) {
             Long at = failedAt.get(id);
@@ -290,6 +294,7 @@ final class Analyzer {
                     synchronized (Analyzer.class) {
                         status.put(id, "ready");
                     }
+                    Waves.prewarm(id);
                     continue;
                 }
                 Analysis fresh = analyze(ctx, id, a);
@@ -305,6 +310,8 @@ final class Analyzer {
                     }
                 }
                 Log.i(TAG, "analysis of " + id + (fresh == null ? " failed" : " ready") + " in " + (SystemClock.elapsedRealtime() - t0) + " ms");
+                // its decoded opening and end were just written: the overview's waveform made from them now
+                if (fresh != null) Waves.prewarm(id);
             } catch (Superseded s) {
                 // asked for again when it plays or comes next
                 synchronized (Analyzer.class) {
@@ -619,22 +626,47 @@ final class Analyzer {
                 System.arraycopy(y[1], 0, r, nx, ny);
                 return new float[][]{l, r};
             }
+            short[] s = shorts(a, b);
+            int n = s.length / 2;
+            float[] l = new float[n], r = new float[n];
+            for (int i = 0; i < n; i++) {
+                l[i] = s[2 * i] / 32768f;
+                r[i] = s[2 * i + 1] / 32768f;
+            }
+            return new float[][]{l, r};
+        }
+
+        /** Song seconds [from, to) as interleaved 16-bit stereo (L, R, L, R...), clipped to what is stored. */
+        short[] readShorts(double from, double to) throws IOException {
+            long a = Math.max(firstFrame, (long) Math.floor(from * rate));
+            long b = Math.min(firstFrame + frames, (long) Math.ceil(to * rate));
+            return shorts(a, b);
+        }
+
+        /**
+         * Frames [a, b) as interleaved 16-bit stereo, copied in bulk: one read of the bytes, one copy
+         * into the shorts (not a ByteBuffer.getShort call per sample, which ART does not fold away).
+         */
+        private short[] shorts(long a, long b) throws IOException {
+            if (first != null) {
+                long cut = then.firstFrame;
+                short[] x = first.shorts(Math.min(a, cut), Math.min(b, cut)), y = then.shorts(Math.max(a, cut), Math.max(b, cut));
+                short[] xy = java.util.Arrays.copyOf(x, x.length + y.length);
+                System.arraycopy(y, 0, xy, x.length, y.length);
+                return xy;
+            }
             a = Math.max(firstFrame, a);
             b = Math.min(firstFrame + frames, b);
             int n = (int) Math.max(0, b - a);
-            float[] l = new float[n], r = new float[n];
-            if (n == 0) return new float[][]{l, r};
+            short[] s = new short[n * 2];
+            if (n == 0) return s;
             byte[] raw = new byte[n * 4];
             try (RandomAccessFile f = new RandomAccessFile(file, "r")) {
                 f.seek(16 + (a - firstFrame) * 4);
                 f.readFully(raw);
             }
-            ByteBuffer bb = ByteBuffer.wrap(raw).order(ByteOrder.LITTLE_ENDIAN);
-            for (int i = 0; i < n; i++) {
-                l[i] = bb.getShort() / 32768f;
-                r[i] = bb.getShort() / 32768f;
-            }
-            return new float[][]{l, r};
+            ByteBuffer.wrap(raw).order(ByteOrder.LITTLE_ENDIAN).asShortBuffer().get(s);
+            return s;
         }
 
         double fromSec(long a) {

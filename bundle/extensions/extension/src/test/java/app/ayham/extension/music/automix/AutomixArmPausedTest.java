@@ -1,6 +1,8 @@
 package app.ayham.extension.music.automix;
 
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertTrue;
 
 import org.junit.Test;
 
@@ -33,6 +35,22 @@ public class AutomixArmPausedTest {
         assertEquals(Engine.ARM_WAIT, Engine.armStep(AT - 3001, AT, false));
         assertEquals(Engine.ARM_PASSED, Engine.armStep(AT - 600, AT, false));
         assertEquals(Engine.ARM_PASSED, Engine.armStep(AT - 600, AT, true));
+    }
+
+    /**
+     * The overview's ■ counts as paused at once (phone, 2026-11-29: the stopped mix was armed again
+     * 0.4 s before YT's session read paused, and the engine started); it holds until the session
+     * reads it, or 3 s at most.
+     */
+    @Test
+    public void theOverviewsOwnPauseCountsAtOnce() {
+        long at = 40_287;
+        assertTrue(Automix.ourPauseHolds(at, at + 591, false));
+        assertTrue(Automix.ourPauseHolds(at, at + Automix.OUR_PAUSE_MS - 1, false));
+        assertFalse(Automix.ourPauseHolds(at, at + Automix.OUR_PAUSE_MS, false));
+        assertFalse(Automix.ourPauseHolds(at, at + 591, true));
+        assertFalse(Automix.ourPauseHolds(0, 591, false));
+        assertEquals(Engine.ARM_WAIT, Engine.armStep(156_600, AT, Automix.ourPauseHolds(at, at + 591, false)));
     }
 
     /** The no-clock watchdog counts only time YT played: a pause starts its wait again. */

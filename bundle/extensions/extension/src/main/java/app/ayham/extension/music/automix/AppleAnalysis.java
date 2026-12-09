@@ -44,7 +44,7 @@ public final class AppleAnalysis {
      * rule 6: an analysis Apple's data made is saved under this version. +apple2 since rule 5.8 (a
      * field Apple doesn't give keeps ours): the +apple1 ones are no longer read, so they are redone.
      */
-    public static final String VERSION = Analysis.VERSION + "+apple2";
+    public static final String VERSION = Analysis.OLD_VERSION + "+apple2";   // (stays ayham.4: analysis-cases.md "A beat window kept" rule 3)
 
     private AppleAnalysis() {
     }

@@ -292,7 +292,7 @@ public class AppleAnalysisTest {
         assertEquals("1433976958", b.appleAnalysis.id);
         assertEquals(0.12, b.appleAnalysis.offsetSec, 1e-12);
         assertEquals("moved", b.appleAnalysis.why);
-        assertEquals(Analysis.VERSION + "+apple2", b.analysisVersion);
+        assertEquals("ayham.4+apple2", b.analysisVersion);   // (stays ayham.4: analysis-cases.md "A beat window kept" rule 3)
         Analysis ours = new Analysis();
         ours.fileKey = "x";
         assertFalse(Json.write(ours.toJson()).contains("appleAnalysis"));

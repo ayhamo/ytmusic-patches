@@ -4,6 +4,7 @@ import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertTrue;
+import static org.junit.Assert.fail;
 
 import java.io.File;
 import java.nio.charset.StandardCharsets;
@@ -314,24 +315,37 @@ public class MixFileTest {
     }
 
     /**
-     * Rule 7's fresh queue: everything but the playing song goes, then the file's songs behind it; a
-     * first song that is the playing one plays on, and a second press makes the same queue again.
+     * Rule 7's fresh queue: the first song starts on its own (a link, at the playing song's place when
+     * it is the one playing), then the rest of the file's songs go behind it.
      */
     @Test
-    public void freshQueueKeepsOnlyAPlayingFirstSong() {
-        String a = "aaaaaaaaaaa", b = "bbbbbbbbbbb", c = "ccccccccccc", x = "xxxxxxxxxxx";
+    public void freshQueueStartsTheFirstSongOnItsOwn() {
+        String a = "aaaaaaaaaaa", b = "bbbbbbbbbbb", c = "ccccccccccc";
         List<String> none = Collections.emptyList();
-        assertEquals(Arrays.asList(b, c), MixFile.freshAdds(Arrays.asList(a, b, c), a));
-        // another song playing: all the file's songs go behind it, the first is skipped to
-        assertEquals(Arrays.asList(a, b, c), MixFile.freshAdds(Arrays.asList(a, b, c), x));
-        assertEquals(Arrays.asList(a, b, c), MixFile.freshAdds(Arrays.asList(a, b, c), b));
-        assertEquals(none, MixFile.freshAdds(Collections.singletonList(a), a));
-        // a second press, a playing: b and c are cleared and added again, not left as they were
-        assertEquals(Arrays.asList(b, c), MixFile.freshAdds(Arrays.asList(a, b, c), a));
-        // the old queue goes, last first, all but the playing item (history before it too)
-        assertEquals(Arrays.asList(4, 3, 1, 0), MixFile.clearOrder(5, 2));
-        assertEquals(Arrays.asList(2, 1), MixFile.clearOrder(3, 0));
-        assertEquals(none, MixFile.clearOrder(1, 0));
+        assertEquals(Arrays.asList(b, c), MixFile.freshAdds(Arrays.asList(a, b, c)));
+        assertEquals(none, MixFile.freshAdds(Collections.singletonList(a)));
+        assertEquals(none, MixFile.freshAdds(none));
+        assertEquals("https://music.youtube.com/watch?v=" + a, MixFile.startUrl(a, 0));
+        assertEquals("https://music.youtube.com/watch?v=" + a, MixFile.startUrl(a, -1)); // no player
+        assertEquals("https://music.youtube.com/watch?v=" + a, MixFile.startUrl(a, 999));
+        assertEquals("https://music.youtube.com/watch?v=" + a + "&t=83", MixFile.startUrl(a, 83_900));
+    }
+
+    /** The start link takes only a video id; a file's queue keeps only video ids. */
+    @Test
+    public void startUrlRefusesAnythingButAVideoId() {
+        for (String bad : new String[]{null, "", "aaaaaaaaaa", "aaaaaaaaaaaa", "aaaaa&list=x", "aaaaaaaaa/a", "aaaaaaaaa a"}) {
+            try {
+                MixFile.startUrl(bad, 0);
+                fail("took " + bad);
+            } catch (IllegalArgumentException expected) {
+                // refused
+            }
+        }
+        assertTrue(MixFile.videoId("a-_Z09aaaaa"));
+        MixFile.Read r = new MixFile.Read();
+        r.queue = new ArrayList<>(Arrays.asList("aaaaaaaaaaa", "bad&t=1", "bbbbbbbbbbb"));
+        assertEquals(Arrays.asList("aaaaaaaaaaa", "bbbbbbbbbbb"), MixFile.playQueue(r));
     }
 
     /** Seconds-only positions (editor.md §6, mix-file.md rule 2): read, kept without a bar, played at the nearest beat. */
@@ -354,7 +368,16 @@ public class MixFileTest {
         assertTrue(!w.moved);
         assertTrue(Math.abs(w.sec - 218.142) <= beat / 2 + 1e-9);
         MixOverride.Resolved in = MixOverride.resolveWindow(o.in, down, beat);
-        assertEquals(down + Math.round((0 - 0.02 - down) / beat) * beat + 0.02, in.sec, 1e-6);
+        // (its nearest beat is before 0:00: the second as saved, not snapped and clamped to the first
+        // downbeat; editor.md §6, ruled 2026-12-08 [all] on Spotify's SexyBack -> Gimme More)
+        assertTrue(down + Math.round((0 - 0.02 - down) / beat) * beat + 0.02 < 0);
+        assertEquals(0, in.sec, 1e-9);
+        assertTrue(!in.moved && !in.snapped);
+        // a mix-in whose nearest beat is at or after 0:00 still snaps
+        MixOverride.Position late = MixOverride.fromJson(Json.parse("{\"window\":{\"in\":{\"sec\":1.0}}}")).in;
+        MixOverride.Resolved l = MixOverride.resolveWindow(late, down, beat);
+        assertTrue(l.snapped);
+        assertEquals(down + beat, l.sec, 1e-6);
         // no grid: at sec
         assertEquals(218.142, MixOverride.resolveWindow(o.out, Double.NaN, Double.NaN).sec, 1e-9);
         // a bar-only change line names the seconds

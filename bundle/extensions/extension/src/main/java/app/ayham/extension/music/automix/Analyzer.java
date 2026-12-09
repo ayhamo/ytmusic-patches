@@ -263,7 +263,7 @@ final class Analyzer {
             Analysis a = Analysis.fromJson(m);
             // ours, or ours with Apple's analysis in it (apple-analysis.md rule 6)
             // (an ayham.4 one with both beat windows too: analysis-cases.md "A beat window kept" rule 3)
-            return Analysis.VERSION.equals(a.analysisVersion) || AppleAnalysis.VERSION.equals(a.analysisVersion) || Analysis.keptOld(a) ? a : null;
+            return Analysis.VERSION.equals(a.analysisVersion) || AppleAnalysis.VERSION.equals(a.analysisVersion) || Analysis.keptOld(a) || AppleAnalysis.keptApple2(a) ? a : null;
         } catch (Throwable t) {
             Log.w(TAG, "saved analysis of " + id + " unreadable", t);
             return null;

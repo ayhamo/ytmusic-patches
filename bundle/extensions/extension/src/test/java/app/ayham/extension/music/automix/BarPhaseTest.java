@@ -142,6 +142,6 @@ public class BarPhaseTest {
         a.headBeats = new Analysis.BeatSide();
         a.analysisVersion = "ayham.3";
         assertFalse(Analysis.keptOld(a));
-        assertEquals("ayham.4+apple2", AppleAnalysis.VERSION);
+        assertEquals("ayham.4+apple3", AppleAnalysis.VERSION);
     }
 }

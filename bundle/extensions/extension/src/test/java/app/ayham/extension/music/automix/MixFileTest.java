@@ -180,17 +180,18 @@ public class MixFileTest {
     }
 
     /**
-     * The 388 research mixes in one file (476 KB) read whole, the reason the cap went to 500. The file
+     * The research mixes in one file (388 at first, 394 now with the Y Que Fue? window) read whole, the
+     * reason the cap went to 500; the file grows, so the count is a floor. The file
      * is the user's own (AYHAM_RESEARCH_MIXES, else its place on the PC): skipped where it isn't there.
      */
     @Test
     public void theResearchMixesReadAsOneFile() throws Exception {
         String env = System.getenv("AYHAM_RESEARCH_MIXES");
-        File f = new File(env != null ? env : "D:/Programs/Projects/YT Clients/research/spotify-mixes/all-mixes.mix.json");
+        File f = new File(env != null ? env : "D:/Programs/Projects/YT Clients/research/spotify-mixes/all-mixes.json");
         Assume.assumeTrue("skipped: the research mix file is not at " + f.getPath() + " (it is the user's own, outside the repo; set AYHAM_RESEARCH_MIXES to its path)", f.isFile());
         MixFile.Read r = MixFile.read(read(f));
         assertNull(r.refused);
-        assertEquals(388, r.mixes.size() + r.skipped.size());
+        assertTrue("all research mixes read", r.mixes.size() + r.skipped.size() >= 388);
         assertTrue("most mixes import: " + r.skipped, r.mixes.size() > 300);
     }
 

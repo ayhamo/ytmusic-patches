@@ -127,8 +127,8 @@ public class MixFileTest {
                 MixFile.read("{\"format\":\"vivi-mix\",\"version\":2,\"mixes\":[]}").refused);
         assertEquals("the mix file has no mixes", MixFile.read(file("")).refused);
         String one = mix(A, B, "{\"bars\":8}");
-        String many = String.join(",", Collections.nCopies(501, one));
-        assertEquals("the mix file has 501 mixes: 500 is the most", MixFile.read(file(many)).refused);
+        // over 5 MB: refused whole (mix-file.md rule 1)
+        assertEquals("the file is over 5 MB: not a Vivimusic mix file", MixFile.read(file(one) + " ".repeat(MixFile.MAX_BYTES)).refused);
         // a BOM and unknown fields are fine
         MixFile.Read r = MixFile.read("\uFEFF" + "{\"format\":\"vivi-mix\",\"version\":1,\"by\":\"x\",\"mixes\":[" + one + "]}");
         assertNull(r.refused);
@@ -140,16 +140,15 @@ public class MixFileTest {
         return String.format(java.util.Locale.ROOT, "%c%010d", side, n);
     }
 
-    /** mix-file.md rule 1: up to 500 mixes (300 until 2026-11-28), each pair its own; 501 is refused whole. */
+    /** mix-file.md rule 1: any number of mixes (no cap since 2026-12-11; 500 until then), each pair its own. */
     @Test
-    public void fiveHundredMixesImportAndTheFiveHundredAndFirstIsRefused() {
+    public void anyNumberOfMixesImports() {
         List<String> mixes = new ArrayList<>();
-        for (int i = 0; i < 501; i++) mixes.add(mix(id('a', i), id('b', i), "{\"bars\":8}"));
-        MixFile.Read r = MixFile.read(file(String.join(",", mixes.subList(0, 500))));
+        for (int i = 0; i < 1200; i++) mixes.add(mix(id('a', i), id('b', i), "{\"bars\":8}"));
+        MixFile.Read r = MixFile.read(file(String.join(",", mixes)));
         assertNull(r.refused);
-        assertEquals(500, r.mixes.size());
+        assertEquals(1200, r.mixes.size());
         assertTrue(r.skipped.isEmpty());
-        assertEquals("the mix file has 501 mixes: 500 is the most", MixFile.read(file(String.join(",", mixes))).refused);
     }
 
     /** mix-file.md rule 1, editor.md §1: an import of 500 mixes keeps all 500, saved as one batch (Automix.setOverrides). */

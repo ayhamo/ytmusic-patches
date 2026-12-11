@@ -69,7 +69,6 @@ final class SpotifyMixes {
         Object list = j.get("mixes");
         if (!(list instanceof List) || ((List<?>) list).isEmpty()) return refuse(r, "the mix file has no mixes");
         List<Object> mixes = (List<Object>) list;
-        if (mixes.size() > MixFile.MAX) return refuse(r, "the mix file has " + mixes.size() + " mixes: " + MixFile.MAX + " is the most");
         Lost lost = new Lost();
         List<MixFile.Item> items = new ArrayList<>();
         for (int i = 0; i < mixes.size(); i++) {

@@ -1227,15 +1227,10 @@ public final class MixOverride {
         if (pos == null) return null;
         double nudge = pos.nudgeMs / 1000.0;
         if (!(beatSec > 0) || Double.isNaN(downbeatSec) || Double.isInfinite(downbeatSec)) return new Resolved(pos.sec, false, false, pos.bar);
-        // seconds only: the song's nearest beat, the nudge on top; never moved
-        if (pos.secOnly) {
-            long j = Math.round((pos.sec - nudge - downbeatSec) / beatSec);
-            double sec = r6(downbeatSec + j * beatSec + nudge);
-            // a song's opening, its nearest beat before 0:00: the second as saved, not the first downbeat
-            // the clamp would move it to (editor.md §6, ruled 2026-12-08 [all]: Spotify's SexyBack -> Gimme More, B at 0.003 s)
-            if (sec < 0 && pos.sec >= 0) return new Resolved(pos.sec, false, false, pos.bar);
-            return new Resolved(sec, false, true, (int) Math.floorDiv(j, 4L));
-        }
+        // seconds only (no bar, as another app's mix file gives it): played at the second as saved (the nudge
+        // is in it), never moved, as Spotify plays its own (editor.md §6, ruled 2026-12-11: snapped to our
+        // grid's nearest beat, B came in 0.1-0.2 s off Spotify's on 4 of 12 recorded pairs, the same in each take)
+        if (pos.secOnly) return new Resolved(pos.sec, false, false, pos.bar);
         double bar = 4 * beatSec;
         double t = downbeatSec + pos.bar * bar + pos.beat * beatSec + nudge;
         if (Double.isNaN(pos.sec) || Math.abs(t - pos.sec) <= beatSec) return new Resolved(r6(t), false, true, pos.bar);

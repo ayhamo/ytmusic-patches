@@ -337,10 +337,10 @@ over, about 5 s after an 8-bar Sync mix.)
   than one beat from `sec`, the grid changed under it. Then the position is `sec`, snapped to the new
   grid's nearest downbeat, and the result says `moved: true` so the editor can mark it.
 - **[all] Seconds only** (`{sec}` with no `bar`, as a mix file from another app gives it, mix-file.md
-  rule 2): the position plays at that song's nearest beat to `sec − nudgeMs/1000`, plus the nudge,
-  never `moved`. With no grid it plays at `sec`, and so does a `sec` of 0 or more whose nearest beat
-  is before the song's 0:00 (ruled 2026-12-08 [all]: Spotify's SexyBack → Gimme More starts B at
-  0.003 s; snapped and clamped it started at B's first downbeat, 2.0 s). The readout leaves out the bar. A drag saves a
+  rule 2): the position plays at `sec` as saved (the nudge is in it), never `moved`, as Spotify plays its
+  own (ruled 2026-12-11: snapped to our grid's nearest beat, B came in 0.1-0.2 s off Spotify's on 4 of 12
+  recorded pairs, the same in each take; before, 2026-12-08, only a `sec` whose nearest beat was before
+  0:00 was kept). The readout leaves out the bar. A drag saves a
   normal position (with its bar); a nudge keeps it seconds only.
 
 **Limits (a drag past one is held there, and the readout says why).** These are the planner's

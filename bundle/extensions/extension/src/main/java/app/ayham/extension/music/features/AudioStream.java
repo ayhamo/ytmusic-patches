@@ -14,11 +14,12 @@ import java.util.List;
 /**
  * Fetches a song's audio file for the automix analysis: the streams come from Morphe's
  * StreamingDataRequest (the same clients the downloads use), the best audio format is read from
- * the player response, and the file is fetched in 1 MB ranges.
+ * the player response, and the file is fetched in one range.
  */
 public final class AudioStream {
     private static final String TAG = "AudioStream";
-    private static final long RANGE = 1 << 20;
+    /** One range is the whole file: googlevideo serves it whole (2026-12-11, playback TV_SIMPLY and visionOS links). */
+    private static final long RANGE = Long.MAX_VALUE / 4;
     private static final String USER_AGENT = "com.google.android.youtube/19.47.53 (Linux; U; Android 14) gzip";
     static final String[] CLIENTS = {
             "VISIONOS_1_03", "VISIONOS_1_02", "ANDROID_VR_DASH", "TV_DASH", "ANDROID_CREATOR", "TV_SIMPLY"
@@ -255,6 +256,7 @@ public final class AudioStream {
         byte[] buffer = new byte[64 * 1024];
         try (FileOutputStream os = new FileOutputStream(out)) {
             String url = pick.url;
+            long got = 0;
             for (long start = 0; start < pick.length; start += RANGE) {
                 long end = Math.min(pick.length, start + RANGE) - 1;
                 HttpURLConnection conn = null;
@@ -285,19 +287,24 @@ public final class AudioStream {
                 }
                 try {
                     // a 200 is the whole file: the same bytes only when this one range is all of it
-                    boolean whole = code == HttpURLConnection.HTTP_OK && start == 0 && pick.length <= RANGE;
+                    boolean whole = code == HttpURLConnection.HTTP_OK && start == 0;
                     if (code != HttpURLConnection.HTTP_PARTIAL && !whole) {
                         String m = "range " + start + "-" + end + ": HTTP " + code;
                         throw code == HttpURLConnection.HTTP_FORBIDDEN ? new Refused(m) : new IOException(m);
                     }
                     try (InputStream in = conn.getInputStream()) {
                         int n;
-                        while ((n = in.read(buffer)) > 0) os.write(buffer, 0, n);
+                        while ((n = in.read(buffer)) > 0) {
+                            os.write(buffer, 0, n);
+                            got += n;
+                        }
                     }
                 } finally {
                     conn.disconnect();
                 }
             }
+            // one long answer can end early (a dropped connection): a short file is no song
+            if (got != pick.length) throw new IOException("got " + got + " of " + pick.length + " bytes");
         } catch (Exception e) {
             //noinspection ResultOfMethodCallIgnored
             out.delete();

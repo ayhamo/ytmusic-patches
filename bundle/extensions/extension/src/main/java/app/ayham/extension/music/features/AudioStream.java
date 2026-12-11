@@ -44,8 +44,59 @@ public final class AudioStream {
         }
     }
 
+    /** A player response and the user agent of the client that got it (its urls are fetched with it). */
+    static final class Source {
+        final byte[] response;
+        final String userAgent, from;
+
+        Source(byte[] response, String userAgent, String from) {
+            this.response = response;
+            this.userAgent = userAgent;
+            this.from = from;
+        }
+    }
+
+    /**
+     * The song's playback streams from Morphe (the ones it already got, or fetched now as playback
+     * fetches them), when they have urls; else Morphe's download clients. The playback ones are the
+     * signed-in client's: the download clients ask signed out, which YouTube can refuse with its
+     * bot check while playback still plays (2026-12-11).
+     */
+    static Source source(String videoId) throws Exception {
+        Class<?> request = Class.forName("app.morphe.extension.shared.spoof.requests.StreamingDataRequest");
+        try {
+            // the playback fetch: kept in Morphe's cache, or started now with the app's headers and
+            // the playback clients, and then given to the player when the song plays (one fetch)
+            Object req = request.getMethod("getOrFetchRequest", String.class).invoke(null, videoId);
+            Source s = req == null ? null : sourceOf(req, "playback");
+            if (s != null && best(s.response) != null) return s;
+            Log.i(TAG, videoId + ": " + (req == null ? "no playback streams" : "playback streams have no audio url") + ", asking the download clients");
+        } catch (Throwable t) {
+            Log.w(TAG, videoId + ": playback streams not read: " + t);
+        }
+        return download(request, videoId);
+    }
+
+    private static Source sourceOf(Object req, String from) throws Exception {
+        Object stream = req.getClass().getMethod("getStream").invoke(req);
+        if (stream == null) return null;
+        byte[] response = (byte[]) stream.getClass().getMethod("streamingData").invoke(stream);
+        Object client = stream.getClass().getMethod("client").invoke(stream);
+        String ua = null;
+        try {
+            ua = (String) client.getClass().getField("userAgent").get(client);
+        } catch (Throwable ignored) {
+        }
+        return response == null ? null : new Source(response, ua == null || ua.isEmpty() ? USER_AGENT : ua, from + " " + client);
+    }
+
     /** The player response of a song from Morphe's download clients, or null. */
     static byte[] playerResponse(String videoId) throws Exception {
+        Source s = source(videoId);
+        return s == null ? null : s.response;
+    }
+
+    private static Source download(Class<?> request, String videoId) throws Exception {
         Class<?> clientType = Class.forName("app.morphe.extension.shared.spoof.ClientType");
         List<Object> clients = new ArrayList<>();
         for (String name : CLIENTS) {
@@ -54,12 +105,9 @@ public final class AudioStream {
             }
         }
         if (clients.isEmpty()) throw new IOException("no download clients");
-        Class<?> request = Class.forName("app.morphe.extension.shared.spoof.requests.StreamingDataRequest");
         Object req = request.getMethod("fetchRequestForDownload", String.class, List.class, clientType)
                 .invoke(null, videoId, clients, clients.get(0));
-        Object stream = request.getMethod("getStream").invoke(req);
-        if (stream == null) return null;
-        return (byte[]) stream.getClass().getMethod("streamingData").invoke(stream);
+        return sourceOf(req, "download");
     }
 
     /**
@@ -150,11 +198,11 @@ public final class AudioStream {
     /** Fetches the song's best audio into {@code dir}; throws when no stream is found or a range fails. */
     public static File download(File dir, String videoId) throws Exception {
         if (!plainId(videoId)) throw new IOException("not a video id: " + videoId);
-        byte[] response = playerResponse(videoId);
-        if (response == null) throw new IOException("no stream for " + videoId);
-        Pick pick = best(response);
+        Source source = source(videoId);
+        if (source == null) throw new IOException("no stream for " + videoId);
+        Pick pick = best(source.response);
         if (pick == null) throw new IOException("no audio format for " + videoId);
-        Log.i(TAG, videoId + ": itag=" + pick.itag + " " + pick.mime + " length=" + pick.length);
+        Log.i(TAG, videoId + ": itag=" + pick.itag + " " + pick.mime + " length=" + pick.length + " from " + source.from);
         saveLoudness(dir, videoId, pick);
         //noinspection ResultOfMethodCallIgnored
         dir.mkdirs();
@@ -174,7 +222,7 @@ public final class AudioStream {
                     conn.setInstanceFollowRedirects(false);
                     conn.setConnectTimeout(15_000);
                     conn.setReadTimeout(30_000);
-                    conn.setRequestProperty("User-Agent", USER_AGENT);
+                    conn.setRequestProperty("User-Agent", source.userAgent);
                     conn.setRequestProperty("Referer", "https://music.youtube.com/");
                     conn.setRequestProperty("Range", "bytes=" + start + "-" + end);
                     try {

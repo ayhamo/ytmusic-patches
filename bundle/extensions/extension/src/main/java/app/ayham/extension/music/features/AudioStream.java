@@ -48,11 +48,16 @@ public final class AudioStream {
     static final class Source {
         final byte[] response;
         final String userAgent, from;
+        /** Morphe's ClientType that got it; signed out when it came from the download clients. */
+        final Object client;
+        final boolean downloadClient;
 
-        Source(byte[] response, String userAgent, String from) {
+        Source(byte[] response, String userAgent, String from, Object client, boolean downloadClient) {
             this.response = response;
             this.userAgent = userAgent;
             this.from = from;
+            this.client = client;
+            this.downloadClient = downloadClient;
         }
     }
 
@@ -74,7 +79,7 @@ public final class AudioStream {
         } catch (Throwable t) {
             Log.w(TAG, videoId + ": playback streams not read: " + t);
         }
-        return download(request, videoId);
+        return downloadClients(videoId);
     }
 
     private static Source sourceOf(Object req, String from) throws Exception {
@@ -87,7 +92,7 @@ public final class AudioStream {
             ua = (String) client.getClass().getField("userAgent").get(client);
         } catch (Throwable ignored) {
         }
-        return response == null ? null : new Source(response, ua == null || ua.isEmpty() ? USER_AGENT : ua, from + " " + client);
+        return response == null ? null : new Source(response, ua == null || ua.isEmpty() ? USER_AGENT : ua, from + " " + client, client, "download".equals(from));
     }
 
     /** The player response of a song from Morphe's download clients, or null. */
@@ -96,7 +101,8 @@ public final class AudioStream {
         return s == null ? null : s.response;
     }
 
-    private static Source download(Class<?> request, String videoId) throws Exception {
+    private static Source downloadClients(String videoId) throws Exception {
+        Class<?> request = Class.forName("app.morphe.extension.shared.spoof.requests.StreamingDataRequest");
         Class<?> clientType = Class.forName("app.morphe.extension.shared.spoof.ClientType");
         List<Object> clients = new ArrayList<>();
         for (String name : CLIENTS) {
@@ -195,11 +201,50 @@ public final class AudioStream {
         return videoId != null && videoId.matches("[A-Za-z0-9_-]+");
     }
 
-    /** Fetches the song's best audio into {@code dir}; throws when no stream is found or a range fails. */
+    /** googlevideo refused a range (403). */
+    static final class Refused extends IOException {
+        Refused(String message) {
+            super(message);
+        }
+    }
+
+    /**
+     * Fetches the song's best audio into {@code dir}; throws when no stream is found or a range fails.
+     * A download client's links refused (403) are asked for once more with a new visitor id: YouTube
+     * serves some signed-out visitor ids only the first 1 MB of a file, about a minute of the song,
+     * and refuses every range after it, whatever the request carries (user agent, range in the url,
+     * cpn, a PoToken); a new visitor id's links give the whole file (emulator, 2026-12-11, visionOS
+     * 1.02 and 1.03 alike).
+     */
     public static File download(File dir, String videoId) throws Exception {
         if (!plainId(videoId)) throw new IOException("not a video id: " + videoId);
         Source source = source(videoId);
         if (source == null) throw new IOException("no stream for " + videoId);
+        try {
+            return fetch(dir, videoId, source);
+        } catch (Refused e) {
+            if (!source.downloadClient || !discardVisitorId(source.client)) throw e;
+            Log.i(TAG, videoId + ": " + e.getMessage() + " from " + source.from + ", asking again with a new visitor id");
+            source = downloadClients(videoId);
+            if (source == null) throw new IOException("no stream for " + videoId);
+            return fetch(dir, videoId, source);
+        }
+    }
+
+    /** Morphe's signed-out visitor id of the client is dropped: the next request gets a new one. */
+    private static boolean discardVisitorId(Object client) {
+        try {
+            Class<?> clientType = Class.forName("app.morphe.extension.shared.spoof.ClientType");
+            Class.forName("app.morphe.extension.shared.spoof.requests.VisitorIdRequester")
+                    .getMethod("discardVisitorId", clientType, boolean.class).invoke(null, client, false);
+            return true;
+        } catch (Throwable t) {
+            Log.w(TAG, "visitor id not discarded: " + t);
+            return false;
+        }
+    }
+
+    private static File fetch(File dir, String videoId, Source source) throws Exception {
         Pick pick = best(source.response);
         if (pick == null) throw new IOException("no audio format for " + videoId);
         Log.i(TAG, videoId + ": itag=" + pick.itag + " " + pick.mime + " length=" + pick.length + " from " + source.from);
@@ -242,7 +287,8 @@ public final class AudioStream {
                     // a 200 is the whole file: the same bytes only when this one range is all of it
                     boolean whole = code == HttpURLConnection.HTTP_OK && start == 0 && pick.length <= RANGE;
                     if (code != HttpURLConnection.HTTP_PARTIAL && !whole) {
-                        throw new IOException("range " + start + "-" + end + ": HTTP " + code);
+                        String m = "range " + start + "-" + end + ": HTTP " + code;
+                        throw code == HttpURLConnection.HTTP_FORBIDDEN ? new Refused(m) : new IOException(m);
                     }
                     try (InputStream in = conn.getInputStream()) {
                         int n;

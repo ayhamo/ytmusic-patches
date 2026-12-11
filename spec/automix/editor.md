@@ -202,8 +202,8 @@ last, a third of the window with one song below full that Spotify plays with bot
 |---|---|---|
 | centerBassSwap | bass [0.5−hb, 0] [0.5+hb, KILL] | bass [0, KILL] [0.5−hb, KILL] [0.5+hb, 0] |
 | endBassSwap | bass [1−h2, 0] [1, KILL] | bass [0, KILL] [1−h2, KILL] [1, 0] |
-| threeBandFade | as centerBassSwap, plus high [0, 0] [0.5, −7] [0.7, −11] [1, −12], mid [0, 0] [0.5, −3] [0.85, −11] [1, −12] (Spotify's, measured 2026-12-11 on 3 pairs) | as centerBassSwap, plus high and mid [0, CUT] [0.5, 0] |
-| quickBassCut | bass [0, 0] [2·hb, KILL] | none |
+| threeBandFade | as centerBassSwap, plus high [0, 0] [0.3, −6] [0.5, −12] [0.7, −18] [1, −20], mid [0, 0] [0.2, −2] [0.5, −6] [0.7, −10.5] [1, −15] (knob dB; Spotify's, measured 2026-12-11 on 3 pairs, where the bands fell about half as far) | as centerBassSwap, plus high and mid [0, CUT] [0.5, 0] |
+| quickBassCut | none | bass [0, KILL] [1 − 2·hb, KILL], then the knob up to [1, 0] (Spotify's, measured 2026-12-11 on 1 recorded pair: B's bass out for the window, A's untouched) |
 | startBassSwap | bass [0, 0] [h2, KILL] | bass [0, KILL] [h2, 0] |
 | longBassCut | bass [0, 0] [0.5, KILL] | none |
 | bassFadeOut | bass `bassDbOfY(0.25 · (1 + cos(t·π)))` at x = t / 2, t = 0, 1/16 … 1 (17 points; an S-curve on the knob, y 0.5 to 0 at 0.5) | none |

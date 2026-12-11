@@ -749,18 +749,20 @@ public final class MixOverride {
                 c.out.put("bassDb", at(D, down(1 - h2, 1)));
                 c.in.put("bassDb", at(D, withKillFirst(up(1 - h2, 1))));
                 break;
-            // (Spotify's, measured 2026-12-11 on 3 of 3 recorded pairs: A's highs from the start, -7 dB at the
-            // centre, about -11 from 0.7; its mids -3 at the centre, about -11 by 0.85; B's highs and mids in by
-            // the centre, as the swap)
+            // (Spotify's, measured 2026-12-11 on 3 of 3 recorded pairs and set on the knob: our shelves move the
+            // analysed band only about half the knob's dB, so A's highs go to -20 and its mids to -15; B's highs and
+            // mids in by the centre, as the swap)
             case "threeBandFade":
                 swap(c, D, 0.5, hb);
-                c.out.put("highDb", at(D, new double[][]{{0, 0}, {0.5, -7}, {0.7, -11}, {1, -12}}));
-                c.out.put("midDb", at(D, new double[][]{{0, 0}, {0.5, -3}, {0.85, -11}, {1, -12}}));
+                c.out.put("highDb", at(D, new double[][]{{0, 0}, {0.3, -6}, {0.5, -12}, {0.7, -18}, {1, -20}}));
+                c.out.put("midDb", at(D, new double[][]{{0, 0}, {0.2, -2}, {0.5, -6}, {0.7, -10.5}, {1, -15}}));
                 c.in.put("highDb", at(D, new double[][]{{0, C}, {0.5, 0}}));
                 c.in.put("midDb", at(D, new double[][]{{0, C}, {0.5, 0}}));
                 break;
+            // (Spotify's, measured 2026-12-11 on For Real -> Heads Will Roll: A's bass untouched, B's out for the
+            // whole window and in over its last beat)
             case "quickBassCut":
-                c.out.put("bassDb", at(D, down(0, 2 * hb)));
+                c.in.put("bassDb", at(D, withKillFirst(up(1 - h2, 1))));
                 break;
             case "startBassSwap":
                 // (Spotify's: over the window's first beat; measured 2026-12-08)

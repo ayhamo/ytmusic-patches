@@ -697,9 +697,11 @@ public final class MixOverride {
                 c.out.put("gain", at(D, new double[][]{{0, 1}, {1, 0}}));
                 c.in.put("gain", at(D, new double[][]{{0, 0}, {1, 1}}));
                 break;
+            // Spotify's (editor.md §3, measured 2026-12-11 on DJ club and bearsjourney recordings): B full from the
+            // window's start, A full to its last beat and out over it
             case "overlap":
-                c.out.put("gain", at(D, new double[][]{{0, 1}, {0.75, 1}, {1, 0}}));
-                c.in.put("gain", at(D, new double[][]{{0, 0}, {0.25, 1}}));
+                c.out.put("gain", at(D, new double[][]{{0, 1}, {1 - 2 * hb, 1}, {1, 0}}));
+                c.in.put("gain", at(D, new double[][]{{0, 0}, {e, 1}}));
                 break;
             case "cutInFadeOut":
                 c.out.put("gain", at(D, new double[][]{{0, 1}, {1, 0}}));
@@ -733,7 +735,10 @@ public final class MixOverride {
             default:
                 return null;
         }
-        // the bass goes to BASS_KILL_DB (the band out, as Spotify plays it); the highs to C. h2: one beat
+        // the bass goes to BASS_KILL_DB (the band out, as Spotify plays it); the highs to C. h2: one beat.
+        // A ramp moves the EQ knob in a straight line (y 0.5 <-> 0, 17 points through bassDbOfY), as Spotify's
+        // does: measured 2026-12-11 on 19 recorded swaps, its bass dips 4-10 dB at a centre swap (the two
+        // basses overlap briefly) where a straight line in dB left a 13-20 dB hole for a beat (editor.md §3)
         double K = BASS_KILL_DB, h2 = Math.min(0.5, 2 * hb);
         switch (String.valueOf(lanes[1])) {
             case "centerBassSwap":
@@ -741,24 +746,29 @@ public final class MixOverride {
                 break;
             case "endBassSwap":
                 // (Spotify's: over the window's last beat, B's bass in at its end; measured 2026-12-08)
-                c.out.put("bassDb", at(D, new double[][]{{1 - h2, 0}, {1, K}}));
-                c.in.put("bassDb", at(D, new double[][]{{0, K}, {1 - h2, K}, {1, 0}}));
+                c.out.put("bassDb", at(D, down(1 - h2, 1)));
+                c.in.put("bassDb", at(D, withKillFirst(up(1 - h2, 1))));
                 break;
+            // (Spotify's, measured 2026-12-11 on 3 of 3 recorded pairs: A's highs from the start, -7 dB at the
+            // centre, about -11 from 0.7; its mids -3 at the centre, about -11 by 0.85; B's highs and mids in by
+            // the centre, as the swap)
             case "threeBandFade":
                 swap(c, D, 0.5, hb);
-                c.out.put("highDb", at(D, new double[][]{{0.5, 0}, {1, C}}));
+                c.out.put("highDb", at(D, new double[][]{{0, 0}, {0.5, -7}, {0.7, -11}, {1, -12}}));
+                c.out.put("midDb", at(D, new double[][]{{0, 0}, {0.5, -3}, {0.85, -11}, {1, -12}}));
                 c.in.put("highDb", at(D, new double[][]{{0, C}, {0.5, 0}}));
+                c.in.put("midDb", at(D, new double[][]{{0, C}, {0.5, 0}}));
                 break;
             case "quickBassCut":
-                c.out.put("bassDb", at(D, new double[][]{{0, 0}, {2 * hb, K}}));
+                c.out.put("bassDb", at(D, down(0, 2 * hb)));
                 break;
             case "startBassSwap":
                 // (Spotify's: over the window's first beat; measured 2026-12-08)
-                c.out.put("bassDb", at(D, new double[][]{{0, 0}, {h2, K}}));
-                c.in.put("bassDb", at(D, new double[][]{{0, K}, {h2, 0}}));
+                c.out.put("bassDb", at(D, down(0, h2)));
+                c.in.put("bassDb", at(D, up(0, h2)));
                 break;
             case "longBassCut":
-                c.out.put("bassDb", at(D, new double[][]{{0, 0}, {0.5, K}}));
+                c.out.put("bassDb", at(D, down(0, 0.5)));
                 break;
             case "bassFadeOut": {
                 // A's bass eases out over the first half (an S-curve on the EQ knob, y 0.5 to 0), then held
@@ -796,8 +806,9 @@ public final class MixOverride {
                 c.out.put("highpassHz", at(D, new double[][]{{0, 20}, {1, HP_CLOSED}}));
                 c.in.put("lowpassHz", at(D, new double[][]{{0, LP_CLOSED}, {1, 20000}}));
                 break;
+            // (Spotify's: flat to the window's centre, then up; its editor (2 screenshots) and recordings 2026-12-11)
             case "hpOut":
-                c.out.put("highpassHz", at(D, new double[][]{{0, 20}, {1, HP_CLOSED}}));
+                c.out.put("highpassHz", at(D, new double[][]{{0.5, 20}, {1, HP_CLOSED}}));
                 break;
             case "lpIn":
                 c.in.put("lowpassHz", at(D, new double[][]{{0, LP_CLOSED}, {1, 20000}}));
@@ -870,8 +881,33 @@ public final class MixOverride {
     }
 
     private static void swap(Curves c, double D, double centre, double hb) {
-        c.out.put("bassDb", at(D, new double[][]{{centre - hb, 0}, {centre + hb, BASS_KILL_DB}}));
-        c.in.put("bassDb", at(D, new double[][]{{0, BASS_KILL_DB}, {centre - hb, BASS_KILL_DB}, {centre + hb, 0}}));
+        c.out.put("bassDb", at(D, down(centre - hb, centre + hb)));
+        c.in.put("bassDb", at(D, withKillFirst(up(centre - hb, centre + hb))));
+    }
+
+    /** The EQ low knob moved in a straight line from y0 to y1 over x0..x1: 17 points through bassDbOfY. */
+    static double[][] knob(double x0, double x1, double y0, double y1) {
+        double[][] p = new double[17][];
+        for (int i = 0; i <= 16; i++) p[i] = new double[]{x0 + (x1 - x0) * i / 16, bassDbOfY(y0 + (y1 - y0) * i / 16)};
+        return p;
+    }
+
+    /** The bass from full to out (knob y 0.5 to 0) over x0..x1. */
+    static double[][] down(double x0, double x1) {
+        return knob(x0, x1, 0.5, 0);
+    }
+
+    /** The bass from out to full (knob y 0 to 0.5) over x0..x1. */
+    static double[][] up(double x0, double x1) {
+        return knob(x0, x1, 0, 0.5);
+    }
+
+    /** [0, KILL] before the points: the band out from the window's start. */
+    private static double[][] withKillFirst(double[][] pts) {
+        double[][] r = new double[pts.length + 1][];
+        r[0] = new double[]{0, BASS_KILL_DB};
+        System.arraycopy(pts, 0, r, 1, pts.length);
+        return r;
     }
 
     /** Points at fractions of the window, in seconds (rounded as the extension rounds them). */

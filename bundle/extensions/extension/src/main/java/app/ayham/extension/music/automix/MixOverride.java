@@ -1323,6 +1323,18 @@ public final class MixOverride {
     }
 
     /**
+     * Where a dragged song lands (automix-overview.js dragMove): the whole step from [base] nearest to [sec], one
+     * step back inside the limits when it lies past one; NaN when none fits.
+     */
+    public static double landing(double base, double sec, double step, double lo, double hi) {
+        double t = base + Math.round((sec - base) / step) * step;
+        if (t < lo - 1e-6) t += step;
+        else if (t > hi + 1e-6) t -= step;
+        t = Math.round(t * 1e3) / 1e3;
+        return t >= lo - 1e-6 && t <= hi + 1e-6 ? t : Double.NaN;
+    }
+
+    /**
      * Song seconds as a saved position (automix-overview.js positionOf): snapped, the nearest
      * downbeat (or beat); else the beat at or before it plus the rest as a nudge in 10 ms steps.
      * No grid (NaN beat): bar 0 and the seconds as they are.

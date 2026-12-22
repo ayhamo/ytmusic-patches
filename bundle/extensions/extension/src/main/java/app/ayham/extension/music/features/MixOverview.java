@@ -58,9 +58,9 @@ import app.ayham.extension.music.automix.Waves;
  * is a lighter window with its beat grid and each song's volume, EQ and filter lanes from the plan
  * (editor.md §14, the look of Spotify's editor). For each pair:
  * a preset (or custom lanes under "Customize"), beat match, a length, and the window (each song
- * dragged under the frame, snapped to its downbeats, beats after a long-press, nudged in 10 ms),
+ * dragged under the frame, settling on a whole beat when let go, nudged in 10 ms),
  * kept (or locked) for the next time the pair plays. A lane can be drawn (editor.md §10, DrawEdit):
- * Draw… in its dropdown, then tap, drag and long-press points of the chosen curve, Repeat, Undo; a
+ * Draw… in its dropdown, then draw freehand, or tap, drag and long-press points of the chosen curve, Repeat, Undo; a
  * shape or preset picked over a drawing asks first. The play button on the window is Preview: it
  * jumps to just before the mix; the pill under it picks the length.
  * Opened from the "..." menu of the title row, or by tapping the automix line on the art.
@@ -1018,6 +1018,13 @@ final class MixOverview {
         boolean out, moved, added;
         int i;
         MixOverride.Drawing d;
+        /** The line at the press (with a point just added), and the point pressed: each move starts from them. */
+        double[][] base;
+        int at;
+        /** Freehand: the path, and what a tap without a move makes instead (null: nothing, or why not). */
+        DrawEdit.Pen pen;
+        double[][] tap;
+        String tapNote;
         float x0, y0;
     }
 
@@ -1236,9 +1243,11 @@ final class MixOverview {
 
     /** A drag in progress: which song, where it started, where it is now. */
     private static final class Drag {
-        boolean out, beats;
+        boolean out;
         float x0, w;
         double base, span;
+        /** Where the song is under the finger (NaN: not moved yet), and where it lands when let go. */
+        double sec = Double.NaN;
         MixOverride.Position pos;
         Overview s;
         /** Why the finger went past a limit and the song stays there (null: it didn't). */
@@ -1278,24 +1287,22 @@ final class MixOverview {
         return new double[]{l[2], Double.isNaN(s.inDur) ? Double.POSITIVE_INFINITY : l[3]};
     }
 
-    /** The song moves with the finger: what was left of the frame comes under it, up to the limits. */
+    /**
+     * The song follows the finger (editor.md §6 [all]): what was left of the frame comes under it, up to the
+     * limits. Let go, a beat-matched mix settles on the nearest whole beat from where the song was (the two stay
+     * in time, a nudge's offset is kept); with no beat match it lands right there, to 10 ms.
+     */
     private static void dragTo(Drag d, float x) {
         Overview s = d.s;
         double want = d.base - ((x - d.x0) / d.w) * d.span;
         double[] lim = limitsOf(s, d.out);
-        double lo = lim[0], hi = lim[1];
-        boolean snap = snaps(s);
-        MixOverride.Position pos = positionOf(s, d.out, Math.max(lo, Math.min(want, hi)), snap, d.beats);
-        // a snap past a limit: the nearest step inside it
+        d.sec = Math.max(lim[0], Math.min(want, lim[1]));
         double[] g = grid(s, d.out);
-        if (snap && g != null && (pos.sec < lo - 1e-6 || pos.sec > hi + 1e-6)) {
-            double step = g[1] * (d.beats ? 1 : 4);
-            MixOverride.Position inside = positionOf(s, d.out, pos.sec + (pos.sec < lo ? step : -step), snap, d.beats);
-            if (inside.sec >= lo - 1e-6 && inside.sec <= hi + 1e-6) pos = inside;
-        }
-        d.pos = pos;
+        double t = MixOverride.landing(d.base, d.sec, snaps(s) && g != null && !"crossfade".equals(s.plan.style) ? g[1] : 0.01, lim[0], lim[1]);
+        // (no step inside the limits: held where it was)
+        if (!Double.isNaN(t)) d.pos = positionOf(s, d.out, t, false, false);
         String[] why = LIMIT_WHY[d.out ? 0 : 1];
-        d.limit = want < lo - 0.01 ? why[0] : want > hi + 0.01 ? why[1] : null;
+        d.limit = want < lim[0] - 0.01 ? why[0] : want > lim[1] + 0.01 ? why[1] : null;
     }
 
     private static void dragEnd(Drag d) {
@@ -1639,7 +1646,7 @@ final class MixOverview {
         } else if (!refusedNote.isEmpty()) {
             n = refusedNote;
         } else if (drawOn(s)) {
-            n = "Tap the window to add a point, drag one to move it, long-press one to delete it.";
+            n = "Draw on the window with a finger, or drag a point or the line. Tap adds a point, long-press deletes one.";
         } else if (!s.editable) {
             n = "Mixing now: an edit is for the next time these two play.";
         } else if (s.provisional) {
@@ -1660,7 +1667,7 @@ final class MixOverview {
         } else if (s.choice != null) {
             n = (s.loop != null ? "Loop mix: " : "Blend: ") + s.choice;
         } else if (winOn) {
-            n = "Drag a song under the mix to move the window (long-press: beats).";
+            n = "Drag a song under the mix to move the window.";
         }
         set(note, n);
     }
@@ -1815,13 +1822,8 @@ final class MixOverview {
         private Overview s;
         private double t0, t1;
         private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
-        private final Runnable longPress = () -> {
-            Drag d = drag;
-            if (d != null) {
-                d.beats = true;
-                performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS);
-            }
-        };
+        /** How near a press takes a point, and the line: more than the PC's 14 px, for a finger. */
+        private static final float HIT_DP = 20, LINE_DP = 16;
         private float downX;
         private boolean moved;
         /** The part of the picture in view, as fractions of the whole (pad, mix, pad). */
@@ -1871,7 +1873,6 @@ final class MixOverview {
                 case MotionEvent.ACTION_POINTER_DOWN: {
                     // a second finger: a zoom, not a drag (the drag is dropped, nothing saved)
                     pinching = true;
-                    removeCallbacks(longPress);
                     removeCallbacks(deletePress);
                     drag = null;
                     pdrag = null;
@@ -1899,7 +1900,6 @@ final class MixOverview {
                     moved = false;
                     refusedNote = "";
                     getParent().requestDisallowInterceptTouchEvent(true);
-                    postDelayed(longPress, LONG_PRESS_MS);
                     return true;
                 }
                 case MotionEvent.ACTION_MOVE: {
@@ -1912,8 +1912,6 @@ final class MixOverview {
                     if (d == null || pinching) return true;
                     if (!moved && Math.abs(e.getX() - downX) > 8 * getResources().getDisplayMetrics().density) {
                         moved = true;
-                        // a long-press is a hold before the drag; moving first keeps downbeats
-                        if (!d.beats) removeCallbacks(longPress);
                     }
                     if (moved) dragTo(d, e.getX());
                     invalidate();
@@ -1921,10 +1919,17 @@ final class MixOverview {
                 }
                 case MotionEvent.ACTION_UP:
                 case MotionEvent.ACTION_CANCEL: {
-                    removeCallbacks(longPress);
                     removeCallbacks(deletePress);
                     PointDrag pd = pdrag;
                     pdrag = null;
+                    if (pd != null && pd.pen != null && !pd.moved && !pinching && e.getActionMasked() == MotionEvent.ACTION_UP) {
+                        // a tap off the line: one point there
+                        if (pd.tapNote != null) refusedNote = pd.tapNote;
+                        if (pd.tap != null) {
+                            pd.d = DrawEdit.withPoints(pd.d, pd.key, pd.out, pd.tap);
+                            pd.moved = true;
+                        }
+                    }
                     if (pd != null && pd.moved && !pinching && e.getActionMasked() == MotionEvent.ACTION_UP
                             && pd.s.pairKey != null && pd.s.pairKey.equals(Automix.overview().pairKey)) {
                         saveDrawing(pd.s, DrawEdit.laneOf(pd.key), pd.d);
@@ -1958,11 +1963,11 @@ final class MixOverview {
             String want = o.pairKey + "|" + o.style() + "|" + (o.plan != null ? String.format(Locale.ROOT, "%.2f|%.2f|%s", o.plan.mixOutTrackTime, o.plan.mixInTrackTime, o.plan.preset) : o.loop.out.loopStart)
                     + "|" + String.format(Locale.ROOT, "%.2f", o.D) + "|" + o.bars() + "|" + w + "x" + h + "|" + (wa != null) + (wb != null) + "|" + o.provisional
                     + "|" + System.identityHashCode(o.curves) + String.format(Locale.ROOT, "|%.4f|%.4f", f0, f1);
-            // the dragged song's waveform slides by what the drag moved it (snapped), the other stays; drawn
+            // the dragged song's waveform slides by what the finger moved it, the other stays; drawn
             // again rather than the picture moved, so its dimmed part still starts at the window's edge
             Drag d = drag;
-            int dragLane = d != null && d.pos != null ? (d.out ? 0 : 1) : -1;
-            double shift = dragLane < 0 ? 0 : d.pos.sec - d.base;
+            int dragLane = d != null && !Double.isNaN(d.sec) ? (d.out ? 0 : 1) : -1;
+            double shift = dragLane < 0 ? 0 : d.sec - d.base;
             if (dragLane >= 0) want += String.format(Locale.ROOT, "|drag%d:%.4f", dragLane, shift);
             if (!want.equals(sig) || layer == null || layer.getWidth() != w || layer.getHeight() != h) {
                 sig = want;
@@ -2036,7 +2041,7 @@ final class MixOverview {
         /** A long press on a point without moving it: the point is deleted (a volume deck keeps its last). */
         private final Runnable deletePress = () -> {
             PointDrag pd = pdrag;
-            if (pd == null || pd.added || pd.moved) return;
+            if (pd == null || pd.added || pd.moved || pd.pen != null) return;
             pdrag = null;
             DrawEdit.Edit r = DrawEdit.delete(pd.key, DrawEdit.points(pd.d, pd.key, pd.out), pd.i);
             if (r.refused != null) refusedNote = r.refused;
@@ -2065,7 +2070,7 @@ final class MixOverview {
             Ctx c = ctxOf(o);
             double t = Math.max(0, Math.min(T(px, w), o.D));
             double x = DrawEdit.snap(MixOverride.drawX(t, d.unit, c.beatSec, c.glide), d.unit, false);
-            return new double[]{x, DrawEdit.value(key, N(key, k, py, getHeight()))};
+            return new double[]{x, DrawEdit.value(key, DrawEdit.edge(N(key, k, py, getHeight())))};
         }
 
         private void pointDown(MotionEvent e, Overview o, int w) {
@@ -2078,7 +2083,7 @@ final class MixOverview {
             getParent().requestDisallowInterceptTouchEvent(true);
             Ctx c = ctxOf(o);
             double[][] pts = DrawEdit.points(d, key, k == 0);
-            float hit = 16 * getResources().getDisplayMetrics().density;
+            float hit = HIT_DP * getResources().getDisplayMetrics().density;
             int best = -1;
             for (int i = 0; i < pts.length; i++) {
                 float dist = (float) Math.hypot(X(MixOverride.drawSec(pts[i][0], d.unit, c.beatSec, c.glide), w) - e.getX(),
@@ -2098,13 +2103,24 @@ final class MixOverview {
                 double t = T(e.getX(), w);
                 if (t < 0 || t > o.D) return; // points go inside the frame
                 DrawEdit.Edit r = DrawEdit.add(pts, pointAt(o, d, key, k, e.getX(), e.getY(), w));
-                if (r.refused != null) refusedNote = r.refused;
-                if (r.pts == null) return;
-                pd.i = r.i;
-                pd.d = DrawEdit.withPoints(d, key, pd.out, r.pts);
-                pd.added = pd.moved = true;
+                pd.d = d;
+                pd.base = pts;
+                if (Math.abs(lineY(pts, d, key, k, c, e.getX(), w, h) - e.getY()) > LINE_DP * getResources().getDisplayMetrics().density) {
+                    // off the line: freehand, or one point when the finger doesn't move
+                    pd.pen = new DrawEdit.Pen();
+                    pd.tap = r.pts;
+                    pd.tapNote = r.refused;
+                } else {
+                    if (r.refused != null) refusedNote = r.refused;
+                    if (r.pts == null) return;
+                    pd.i = pd.at = r.i;
+                    pd.base = r.pts;
+                    pd.d = DrawEdit.withPoints(d, key, pd.out, r.pts);
+                    pd.added = pd.moved = true;
+                }
             } else {
-                pd.i = best;
+                pd.i = pd.at = best;
+                pd.base = pts;
                 pd.d = d;
                 postDelayed(deletePress, LONG_PRESS_MS);
             }
@@ -2112,15 +2128,46 @@ final class MixOverview {
             invalidate();
         }
 
+        /** The chosen line's height at a finger's x (automix-overview.js lineY); no line: far away. */
+        private float lineY(double[][] pts, MixOverride.Drawing d, String key, int k, Ctx c, float px, int w, int h) {
+            float x0 = 0, y0 = 0;
+            for (int i = 0; i < pts.length; i++) {
+                float x = X(MixOverride.drawSec(pts[i][0], d.unit, c.beatSec, c.glide), w), y = Y(key, k, DrawEdit.norm(key, pts[i][1]), h);
+                if (x >= px) return i == 0 ? y : y0 + (y - y0) * (px - x0) / Math.max(1e-6f, x - x0);
+                x0 = x;
+                y0 = y;
+            }
+            return pts.length == 0 ? Float.MAX_VALUE : y0;
+        }
+
         private void pointMove(MotionEvent e, int w) {
             PointDrag pd = pdrag;
             if (!pd.moved && Math.hypot(e.getX() - pd.x0, e.getY() - pd.y0) < 8 * getResources().getDisplayMetrics().density) return;
             removeCallbacks(deletePress);
             int k = pd.out ? 0 : 1;
-            double[] p = pointAt(pd.s, pd.d, pd.key, k, e.getX(), e.getY(), w);
-            DrawEdit.Edit r = DrawEdit.move(DrawEdit.points(pd.d, pd.key, pd.out), pd.i, p);
-            pd.d = DrawEdit.withPoints(pd.d, pd.key, pd.out, r.pts);
+            Ctx c = ctxOf(pd.s);
+            DrawEdit.Edit r;
+            if (pd.pen != null) {
+                if (!pd.moved) penAt(pd, k, c, pd.x0, pd.y0, w);
+                for (int j = 0; j < e.getHistorySize(); j++) penAt(pd, k, c, e.getHistoricalX(j), e.getHistoricalY(j), w);
+                penAt(pd, k, c, e.getX(), e.getY(), w);
+                r = pd.pen.on(pd.base, pd.key);
+                refusedNote = r.refused != null ? r.refused : "";
+            } else {
+                double[] p = pointAt(pd.s, pd.d, pd.key, k, e.getX(), e.getY(), w);
+                // (the line's ends stay at the mix's: pulled inside, they swept every point on the way off)
+                double x0 = pd.base[pd.at][0];
+                if (x0 == 0 || MixOverride.drawSec(x0, pd.d.unit, c.beatSec, c.glide) >= pd.s.D - 0.01) p[0] = x0;
+                r = DrawEdit.move(pd.base, pd.at, p);
+                pd.i = r.i;
+            }
             pd.moved = true;
+            if (r.pts != null) pd.d = DrawEdit.withPoints(pd.d, pd.key, pd.out, r.pts);
+        }
+
+        private void penAt(PointDrag pd, int k, Ctx c, float px, float py, int w) {
+            double t = Math.max(0, Math.min(T(px, w), pd.s.D));
+            pd.pen.add(MixOverride.drawX(t, pd.d.unit, c.beatSec, c.glide), DrawEdit.value(pd.key, DrawEdit.edge(N(pd.key, k, py, getHeight()))));
         }
 
         /** The chosen curve on top: bold, with its points (the one under the finger white). */
@@ -2163,7 +2210,7 @@ final class MixOverview {
                 float[][] xy = both[k];
                 if (xy == null) continue;
                 for (int i = 0; i < xy.length; i++) {
-                    boolean held = pd != null && pd.out == (k == 0) && pd.i == i;
+                    boolean held = pd != null && pd.pen == null && pd.out == (k == 0) && pd.i == i;
                     float r = 3.75f * dd;
                     paint.setStyle(Paint.Style.FILL);
                     paint.setColor(held ? 0xFFFFFFFF : CARD);

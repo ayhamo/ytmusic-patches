@@ -162,16 +162,63 @@ public final class DrawEdit {
     }
 
     /**
-     * Point i moved to p (pointMove): held between its neighbours. Onto a neighbour's x makes a
-     * step, but a neighbour already in a step keeps 1 ms away, so never a third at one x.
+     * Point i of the line as it was at the press, moved to p (automix-overview.js movePoint): the points it
+     * passes give way, and are back when it comes back. One at its own x (a step) holds it on its side.
+     * Never a third at one x.
      */
-    public static Edit move(double[][] pts, int i, double[] p) {
-        double[][] r = deepCopy(pts);
-        double lo = i > 0 ? r[i - 1][0] : 0, hi = i + 1 < r.length ? r[i + 1][0] : Double.POSITIVE_INFINITY;
-        if (i > 1 && r[i - 2][0] == r[i - 1][0]) lo += 0.001;
-        if (i + 2 < r.length && r[i + 2][0] == r[i + 1][0]) hi -= 0.001;
-        r[i] = new double[]{Math.max(lo, Math.min(hi, p[0])), p[1]};
-        return new Edit(r, i, null);
+    public static Edit move(double[][] base, int i, double[] p) {
+        double x0 = base[i][0], x = Math.max(0, p[0]);
+        if (x < x0 && i > 0 && base[i - 1][0] == x0) x = x0;
+        if (x > x0 && i + 1 < base.length && base[i + 1][0] == x0) x = x0;
+        List<double[]> left = new ArrayList<>(), right = new ArrayList<>();
+        for (int j = 0; j < i; j++) if (base[j][0] <= x) left.add(base[j].clone());
+        for (int j = i + 1; j < base.length; j++) if (base[j][0] >= x) right.add(base[j].clone());
+        while (left.size() > 1 && left.get(left.size() - 2)[0] == x) left.remove(left.size() - 1);
+        while (right.size() > 1 && right.get(1)[0] == x) right.remove(0);
+        if (!left.isEmpty() && !right.isEmpty() && left.get(left.size() - 1)[0] == x && right.get(0)[0] == x) {
+            if (x < x0) left.remove(left.size() - 1);
+            else right.remove(0);
+        }
+        int at = left.size();
+        left.add(new double[]{x, p[1]});
+        left.addAll(right);
+        return new Edit(left.toArray(new double[0][]), at, null);
+    }
+
+    /** A height near the lane's top or bottom (4%) is the very top or bottom: easy to hit. */
+    public static double edge(double n) {
+        return n < 0.04 ? 0 : n > 0.96 ? 1 : n;
+    }
+
+    /** A freehand path so far, in order of x (pointMove's add): back over itself, the newest pass counts. */
+    public static final class Pen {
+        private final List<double[]> path = new ArrayList<>();
+        private double last = Double.NaN;
+
+        public void add(double x, double v) {
+            x = round3(Math.max(0, x));
+            double from = Double.isNaN(last) ? x : last, lo = Math.min(from, x), hi = Math.max(from, x);
+            for (Iterator<double[]> it = path.iterator(); it.hasNext(); ) {
+                double q = it.next()[0];
+                if (q >= lo && q <= hi && !(q == from && q != x)) it.remove();
+            }
+            int at = 0;
+            while (at < path.size() && path.get(at)[0] <= x) at++;
+            path.add(at, new double[]{x, v});
+            last = x;
+        }
+
+        /** The line with the path in place of the points under it, in as few as draw it (penPoints); refused past 128. */
+        public Edit on(double[][] base, String key) {
+            if (path.isEmpty()) return new Edit(null, -1, null);
+            double a = path.get(0)[0], b = path.get(path.size() - 1)[0];
+            List<double[]> r = new ArrayList<>();
+            for (double[] q : base) if (q[0] < a) r.add(q.clone());
+            for (double[] q : RollEdit.thin(path, key, 0.025)) r.add(q.clone());
+            for (double[] q : base) if (q[0] > b) r.add(q.clone());
+            if (r.size() > MixOverride.DRAW_MAX_POINTS) return new Edit(null, -1, TOO_MANY);
+            return new Edit(r.toArray(new double[0][]), -1, null);
+        }
     }
 
     /** Point i deleted (pointDelete): a volume deck keeps its last point. */

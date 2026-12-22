@@ -138,6 +138,11 @@ public final class RollEdit {
 
     /** A line's points, as few as draw it within half a percent of its lane's height; a step is kept whole. */
     static List<double[]> thin(List<double[]> pts, String key) {
+        return thin(pts, key, 0.005);
+    }
+
+    /** ... within [from] of its height. */
+    static List<double[]> thin(List<double[]> pts, String key, double from) {
         int n = pts.size();
         if (n <= 2) return pts;
         double x0 = pts.get(0)[0], span = Math.max(1e-6, pts.get(n - 1)[0] - x0);
@@ -146,7 +151,7 @@ public final class RollEdit {
             X[i] = (pts.get(i)[0] - x0) / span;
             y[i] = DrawEdit.norm(key, pts.get(i)[1]);
         }
-        for (double tol = 0.005; ; tol *= 1.5) {
+        for (double tol = from; ; tol *= 1.5) {
             boolean[] keep = new boolean[n];
             keep[0] = keep[n - 1] = true;
             java.util.ArrayDeque<int[]> stack = new java.util.ArrayDeque<>();

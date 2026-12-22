@@ -31,7 +31,6 @@ public final class BestMix {
     /** Rule 4: a song after another copy of itself (the same video twice, or the playing song again). */
     static final double SAME_SONG = 1000;
     /** Rule 6: the planner's answers as costs. */
-    static final int TRITONE = 6;
     static final double CLEAN = 0, WARNED = 4, BRIDGE = 8, FADE = 12, HANDOFF = 20, FAILED = 40;
     static final double VOCAL_SUNG = 0.25, MIN_VOCAL_COVER_SEC = 10;
     /** Rule 6: the Spotify bench's playhead and earliest (spotify-benchmark.md rule 5). */
@@ -288,21 +287,15 @@ public final class BestMix {
         return -1;
     }
 
-    /** The semitones between two Camelot keys' tonics (0 to 6); -1 for a key that isn't one. */
-    static int tonicGap(Key x, Key y) {
-        int px = pitchClass(x), py = pitchClass(y);
-        if (px < 0 || py < 0) return -1;
-        int d = Math.abs(px - py);
-        return Math.min(d, 12 - d);
-    }
-
     /** Rule 4's harmony table: two Camelot keys to h; NaN for a key that isn't one. */
     static double harmony(Key x, Key y) {
-        int d = tonicGap(x, y);
-        if (d < 0) return Double.NaN;
+        int px = pitchClass(x), py = pitchClass(y);
+        if (px < 0 || py < 0) return Double.NaN;
+        int d = Math.abs(px - py) % 12;
+        d = Math.min(d, 12 - d);
         if (x.letter == y.letter) return new double[]{1, 0.3, 0.65, 0.4, 0.4, 0.85, 0}[d];
         if (x.num == y.num) return 0.95;     // relative
-        if (d == 0) return 0.7;              // parallel
+        if (px == py) return 0.7;            // parallel
         int n = Math.abs(x.num - y.num) % 12;
         if (n == 1 || n == 11) return 0.6;   // the relative's fifth
         return 0.3;
@@ -320,8 +313,6 @@ public final class BestMix {
         double gap = tempoGap(tail.bpm, head.bpm);
         double cost, base;
         if (!Double.isNaN(contrast) && contrast >= STYLE_CLASH) cost = base = PLAY_OUT;
-        // (tonics a tritone apart, the same mode or not: the planner never blends these)
-        else if (tail.key != null && head.key != null && tonicGap(tail.key, head.key) == TRITONE) cost = base = PLAY_OUT;
         else if (!Double.isNaN(gap) && gap <= MAX_TEMPO_GAP) {
             base = BEAT_MATCH;
             cost = BEAT_MATCH + (0.5 * gap) / MAX_TEMPO_GAP;

@@ -304,6 +304,13 @@ public final class DrawEdit {
             c.retiredPreset = b != null ? b.retiredPreset : null;
             int bNow = now != null ? now.bars : 0;
             c.bars = bNow == s.barsAfter ? (b != null ? b.bars : 0) : bNow;
+            // (the roll goes back with the lanes: its first edit undone is Auto's again, one given back to Auto returns)
+            boolean had = b != null && RollEdit.isRoll(b.cuesOut), has = RollEdit.isRoll(c.cuesOut);
+            if (had != has) {
+                c.cuesOut = had ? b.cuesOut : null;
+                c.out = had && b.out != null ? b.out.copyOf() : null;
+                c.in = had && b.in != null ? b.in.copyOf() : null;
+            }
             return c;
         }
     }

@@ -215,6 +215,147 @@ public class BuildUpTest {
         assertEquals(150, q.cuesOut[0][1], 1e-9);
     }
 
+    private static Planner.Plan real(MixOverride o) {
+        Planner.Settings s = new Planner.Settings();
+        s.version = 3;
+        s.noHistory = true;
+        Analysis next = b();
+        next.introEndSec = 32.4;
+        return o == null ? Planner.plan(s, "a", "b", plain(), next, 200, 60, 60 + PlannerTest.EARLIEST_LEAD, null)
+                : Planner.plan(s, "a", "b", plain(), next, 200, 60, 60 + PlannerTest.EARLIEST_LEAD, null, o, 1, 1);
+    }
+
+    private static MixOverride seed(Planner.Plan p) {
+        assertTrue(RollEdit.fresh(null, p));
+        return RollEdit.seed(null, p, p.durationSec, p.barSec / 4, "beat", MixOverride.positionOf(p.mixOutTrackTime, 0.4, 0.5, false, false),
+                MixOverride.positionOf(p.mixInTrackTime, 0.4, 0.5, false, false));
+    }
+
+    /** B before its drop is quieter than B as a whole: A isn't turned down for it, on Auto or in a saved roll. */
+    @Test
+    public void aPlaysOnFull() {
+        Planner.Plan p = plan();
+        Planner.applyTools(p, Planner.autoTools(p, plain(), b(), null, true));
+        assertEquals(0, p.trim.outDb, 0);
+        assertTrue("the trim would have: " + p.trim.diffDb, p.trim.diffDb > 1);
+        assertEquals(0, real(seed(real(null))).trim.outDb, 0);
+    }
+
+    /** versions.md "The mix's ceiling" rule 6: a drop-in turns A down by 1.5 dB at least, B's side as it was. */
+    @Test
+    public void aDropInMakesRoom() {
+        assertEquals(-1.5, Planner.dropInTrim(null).outDb, 0);
+        assertEquals(0, Planner.dropInTrim(null).inDb, 0);
+        assertEquals(-1.5, Planner.dropInTrim(new Planner.Trim(-3, 0, -3)).outDb, 0);
+        assertEquals(-3, Planner.dropInTrim(new Planner.Trim(-3, 0, -3)).inDb, 0);
+        assertEquals(-4, Planner.dropInTrim(new Planner.Trim(4, -4, 0)).outDb, 0);
+        Planner.Settings s = new Planner.Settings();
+        s.version = 3;
+        s.noHistory = true;
+        Planner.Plan p = Planner.plan(s, "a", "b", plain(), b(), 200, 60, 60 + PlannerTest.EARLIEST_LEAD, null);
+        assertEquals(p.toString(), "dropin", p.shape);
+        assertTrue(p.toString(), p.trim.outDb <= -1.5);
+    }
+
+    /** editor.md §7 "The build-up": the first edit saves it whole, and that pick plans the same mix. */
+    @Test
+    public void theFirstEditKeepsTheRoll() {
+        Planner.Plan p = real(null);
+        MixOverride o = MixOverride.normalize(MixOverride.fromJson(Json.parse(Json.write(MixOverride.normalize(seed(p)).toJson()))));
+        assertEquals(p.bars, o.bars);
+        Planner.Plan q = real(o);
+        assertEquals(p.mixOutTrackTime, q.mixOutTrackTime, 2e-3);
+        assertEquals(p.mixInTrackTime, q.mixInTrackTime, 2e-3);
+        assertEquals(p.durationSec, q.durationSec, 1e-6);
+        assertEquals(p.cuesOut.length, q.cuesOut.length);
+        for (int i = 0; i < p.cuesOut.length; i++) assertArrayEquals(p.cuesOut[i], q.cuesOut[i], 1e-6);
+        Mix a = Mix.blend(p, "a", "b", 200), b = Mix.blend(q, "a", "b", 200);
+        for (double t = 0.05; t < p.durationSec; t += 0.1) {
+            assertEquals("A at " + t, a.out.gain.at(a.t0 + t), b.out.gain.at(b.t0 + t), 0.02);
+            assertEquals("B at " + t, a.in.gain.at(a.t0 + t), b.in.gain.at(b.t0 + t), 0.02);
+        }
+        assertEquals(a.echoSec, b.echoSec, 1e-6);
+    }
+
+    /** A length that isn't round: each curve keeps its last point, on the drop (lost on the emulator, 2026-12-22). */
+    @Test
+    public void theFirstEditKeepsTheDrop() {
+        for (double d : new double[]{60 / 126.3 * 16, 60 / 131.9 * 16, 60 / 118.7 * 16, 60 / 122.0 * 16, 60 / 127.1 * 16}) {
+            Planner.Plan p = plan();
+            p.outRate = p.rate = 8 / d;
+            p.durationSec = p.curves.durationSec = d;
+            p.barSec = d / 4;
+            Planner.applyTools(p, Planner.autoTools(p, plain(), b(), null, true));
+            MixOverride o = seed(p);
+            Object[][] want = {{0, "gain", true, 0.0}, {0, "gain", false, 1.0}, {1, "bassDb", false, 0.0}, {2, "highpassHz", true, 400.0}, {3, "echoSend", true, 0.5}};
+            for (Object[] w : want) {
+                double[][] pts = DrawEdit.points(o.drawn[(int) w[0]], (String) w[1], (boolean) w[2]);
+                assertEquals(d + " " + w[1], 16, pts[pts.length - 1][0], 2e-3);
+                assertEquals(d + " " + w[1], (double) w[3], pts[pts.length - 1][1], 1e-6);
+            }
+        }
+    }
+
+    @Test
+    public void theRollFollowsItsSong() {
+        MixOverride o = seed(real(null));
+        double at = o.cuesOut[0][1];
+        RollEdit.move(o, 1);
+        for (double[] c : o.cuesOut) assertEquals(at + 1, c[1], 1e-9);
+        assertTrue(RollEdit.isRoll(o.cuesOut));
+        MixOverride auto = o.copy();
+        RollEdit.presetPicked(auto, true);
+        assertNull(auto.cuesOut);
+        assertNull(auto.out);
+        assertEquals("the length stays", o.bars, auto.bars);
+        MixOverride smooth = o.copy();
+        RollEdit.presetPicked(smooth, false);
+        assertNull(smooth.cuesOut);
+        assertNotNull(smooth.out);
+        MixOverride given = o.copy();
+        RollEdit.toAuto(given);
+        assertNull(given.preset);
+        assertNull(given.cuesOut);
+        assertNull(given.in);
+        assertTrue(!given.hasDrawing());
+        // other jumps (a DJ's, from a mix file) are left alone
+        MixOverride dj = new MixOverride();
+        dj.preset = "smooth";
+        dj.cuesOut = new double[][]{{4, 85.3, 2}};
+        RollEdit.move(dj, 1);
+        RollEdit.toAuto(dj);
+        assertEquals("smooth", dj.preset);
+        assertEquals(85.3, dj.cuesOut[0][1], 1e-9);
+        // undone: Auto's own again, and back
+        DrawEdit.Undo u = new DrawEdit.Undo();
+        u.push("a>b", null, o.bars);
+        MixOverride back = u.undo("a>b", o);
+        assertNull(back.cuesOut);
+        assertNull(back.out);
+        u.push("a>b", o, 0);
+        back = u.undo("a>b", given);
+        assertTrue(RollEdit.isRoll(back.cuesOut));
+        assertEquals(o.out.sec, back.out.sec, 1e-9);
+    }
+
+    /** editor.md §14 rule 3: the overview draws A through its roll. */
+    @Test
+    public void theOverviewDrawsTheRoll() {
+        Overview o = new Overview();
+        Planner.Plan p = o.plan = real(null);
+        o.curves = p.curves;
+        o.D = p.durationSec;
+        double[] c = p.cuesOut[0];
+        assertEquals(p.mixOutTrackTime + (c[0] - 0.1) * p.outRate, o.outTrack(c[0] - 0.1), 1e-6);
+        assertEquals(c[1] + 0.1 * p.outRate, o.outTrack(c[0] + 0.1), 1e-6);
+        assertEquals("the second time round", o.outTrack(c[0] + 0.1), o.outTrack(c[0] + 0.1 + c[2] / p.outRate), 1e-6);
+        assertTrue(Double.isNaN(o.outTrack(o.D + 1)));
+        p.cuesIn = new double[][]{{2, 50}};
+        assertEquals(p.mixInTrackTime + 1.9 * p.rate, o.inTrack(1.9), 1e-6);
+        assertEquals(50 + 0.5 * p.rate, o.inTrack(2.5), 1e-6);
+        assertEquals(50 + (o.D - 2) * p.rate + 1, o.inTrack(o.D + 1), 1e-6);
+    }
+
     /** Heard on either of the last two mixes: not again; Best Mix (no history) still sees it. */
     @Test
     public void notTwiceWithinThreeMixes() {

@@ -599,9 +599,25 @@ public final class Planner {
         u.beat = b;
         u.rollAt = t0;
         u.cues = new double[][]{{r3(t0), r3(from), r3(beat)}, {r3(t0 + n / 2.0 * b), r3(from), r3(beat / 2)}, {r3(t0 + n * 0.75 * b), r3(from), r3(beat / 4)}};
-        u.trim = loudnessTrim(cur, o, span, next, mixIn, inSpan);
+        u.trim = rollTrim(loudnessTrim(cur, o, span, next, mixIn, inSpan));
         u.why = String.format(Locale.US, "the next song drops at %.1f s (x%.2f): a %d-bar roll into it", drop[0], drop[1], roll);
         return u;
+    }
+
+    /** versions.md "The mix's ceiling" rule 6: a drop-in turns the playing song down by this much at least. */
+    static final double DROP_IN_OUT_DB = -1.5;
+
+    /** ... since B lands at full level on A's first beat (automix.js dropInTrim); a larger trim stands. */
+    static Trim dropInTrim(Trim t) {
+        return t != null && t.outDb <= DROP_IN_OUT_DB ? t : new Trim(t != null ? t.diffDb : Double.NaN, DROP_IN_OUT_DB, t != null ? t.inDb : 0);
+    }
+
+    /**
+     * Never the playing song's trim under a build-up (automix.js rollTrim): it plays on full until its last
+     * bar, and B before its drop is quieter than B as a whole, which turned A down by up to 6 dB.
+     */
+    static Trim rollTrim(Trim t) {
+        return t != null && t.outDb != 0 ? new Trim(t.diffDb, 0, t.inDb) : t;
     }
 
     /**
@@ -896,6 +912,7 @@ public final class Planner {
         if (out.size() < cues.length)
             note(p, (cues.length - out.size()) + " of A's cue jumps lie outside the mix (" + String.format(Locale.US, "%.1f", p.durationSec) + " s): left out");
         if (!out.isEmpty()) p.cuesOut = out.toArray(new double[0][]);
+        if (RollEdit.isRoll(p.cuesOut)) p.trim = rollTrim(p.trim);
     }
 
     private static void cuesOfB(Plan p, double[][] cues, boolean plain) {
@@ -1336,7 +1353,7 @@ public final class Planner {
                 p.subBassContrast = contrast;
                 p.glide = dGlide != null ? new Glide(glideQ, dBars * 4, fromGrid.beatSec) : null;
                 p.harmonic = harmonic;
-                p.trim = loudnessTrim(cur, o, dSpan, next, toGrid.downbeatSec, dSpan * inPerOut);
+                p.trim = dropInTrim(loudnessTrim(cur, o, dSpan, next, toGrid.downbeatSec, dSpan * inPerOut));
                 p.mixOutTrackTime = o;
                 p.durationSec = dDur;
                 p.mixInTrackTime = toGrid.downbeatSec;

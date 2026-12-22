@@ -45,6 +45,7 @@ import java.util.Map;
 import app.ayham.extension.music.automix.Automix;
 import app.ayham.extension.music.automix.DrawEdit;
 import app.ayham.extension.music.automix.MixOverride;
+import app.ayham.extension.music.automix.RollEdit;
 import app.ayham.extension.music.automix.Overview;
 import app.ayham.extension.music.automix.Planner;
 import app.ayham.extension.music.automix.QueueOrder;
@@ -410,9 +411,14 @@ final class MixOverview {
         winReset.setOnClickListener(v -> {
             MixOverride o = current();
             if (o == null || !v.isEnabled()) return;
-            o.out = null;
-            o.in = null;
-            save(o);
+            toAuto(o, () -> {
+                MixOverride now = current();
+                if (now == null) return;
+                RollEdit.toAuto(now);
+                now.out = null;
+                now.in = null;
+                save(now);
+            });
         });
         wc.addView(winReset, chipLp(a));
         // B's late entry (mix-file.md rule 2): a number field by the nudges, 0 clears it
@@ -820,10 +826,14 @@ final class MixOverview {
         }
         menu.setOnMenuItemClickListener(item -> {
             MixOverride o = current();
-            if (o != null) {
-                o.bars = BARS[item.getItemId()];
-                save(o);
-            }
+            int bars = BARS[item.getItemId()];
+            if (o != null && o.bars != bars) toAuto(o, () -> {
+                MixOverride now = current();
+                if (now == null) return;
+                RollEdit.toAuto(now);
+                now.bars = bars;
+                save(now);
+            });
             return true;
         });
         menu.show();
@@ -914,7 +924,12 @@ final class MixOverview {
         // a preset other than Custom drops the drawn lanes: asked first, and Undo brings them back
         if (!p.equals("custom") && o.hasDrawing() && !p.equals(o.preset)) {
             int drawn = 0;
-            for (int lane = 0; lane < MixOverride.LANE_COUNT; lane++) if (drawingOf(o, lane) != null) drawn++;
+            String pair = Automix.overview().pairKey;
+            for (int lane = 0; lane < MixOverride.LANE_COUNT; lane++) if (drawingOf(o, lane) != null && !seeded(pair, o, lane)) drawn++;
+            if (drawn == 0) {
+                applyPreset(o, p);
+                return;
+            }
             confirmReplace(drawn, (drawn > 1 ? "The drawn lanes are" : "The drawn lane is") + " replaced by " + PRESET_NAMES[i] + ".", () -> {
                 MixOverride now = current();
                 if (now == null) return;
@@ -928,6 +943,12 @@ final class MixOverview {
     }
 
     private static void applyPreset(MixOverride o, String p) {
+        MixOverride roll = p.equals("custom") ? rollSeed(Automix.overview(), o) : null;
+        if (roll != null) {
+            save(roll);
+            return;
+        }
+        if (!p.equals("custom")) RollEdit.presetPicked(o, p.equals("auto"));
         o.family = null;
         if (p.equals("custom")) {
             String[] l = lanesNow(o);
@@ -946,7 +967,7 @@ final class MixOverview {
         MixOverride o = current();
         if (o == null) return;
         // a shape over a drawing replaces its points: asked first, and Undo brings them back
-        if (drawingOf(o, lane) != null) {
+        if (drawingOf(o, lane) != null && !seeded(Automix.overview().pairKey, o, lane)) {
             confirmReplace(1, "The drawn " + LANE_TITLES[lane] + " lane is replaced by " + shapeName(shape) + ".", () -> {
                 MixOverride now = current();
                 if (now == null) return;
@@ -960,6 +981,8 @@ final class MixOverview {
     }
 
     private static void applyLane(MixOverride o, int lane, String shape) {
+        MixOverride roll = rollSeed(Automix.overview(), o);
+        if (roll != null) o = roll;
         String[] l = lanesNow(o);
         l[lane] = shape;
         o.family = null;
@@ -1044,6 +1067,17 @@ final class MixOverview {
             return;
         }
         MixOverride o = s.override;
+        MixOverride roll = rollSeed(s, o);
+        if (roll != null) {
+            // (a build-up: its own lanes as drawings, with its roll, its window and its length)
+            undo.push(s.pairKey, o, roll.bars);
+            MixOverride.Drawing d = roll.drawn[lane];
+            String[] l = roll.lanes();
+            drawKey = DrawEdit.firstKey(lane);
+            drawPair = s.pairKey;
+            save(s.pairKey, DrawEdit.withDrawing(roll, l, lane, DrawEdit.start(lane, d, ctxOf(s).unit), roll.bars));
+            return;
+        }
         MixOverride.Drawing had = drawingOf(o, lane);
         drawKey = DrawEdit.firstKey(lane);
         drawPair = s.pairKey;
@@ -1268,9 +1302,60 @@ final class MixOverview {
         if (d.pos == null || Math.abs(d.pos.sec - d.base) < 0.005) return;
         // the song changed under the finger: the drag was on another pair's songs, nothing saved
         if (d.s.pairKey == null || !d.s.pairKey.equals(Automix.overview().pairKey)) return;
-        MixOverride o = d.s.override != null ? d.s.override.copy() : new MixOverride();
+        MixOverride o = windowBase(d.s);
         windowWith(d.s, o, d.out, d.pos);
         save(d.s.pairKey, o);
+    }
+
+    /** The pick a window edit starts from: the saved one, or Auto's build-up kept whole (editor.md §7). */
+    private static MixOverride windowBase(Overview s) {
+        MixOverride roll = rollSeed(s, s.override);
+        return roll != null ? roll : s.override != null ? s.override.copy() : new MixOverride();
+    }
+
+    // The lanes the first edit of a build-up saved, as saved: replaced without "Replace the drawing?"
+    private static String seedPair;
+    private static final String[] seedLanes = new String[MixOverride.LANE_COUNT];
+
+    /** Auto's own build-up as a pick, for its first edit (editor.md §7 "The build-up"); null: not one. */
+    private static MixOverride rollSeed(Overview s, MixOverride o) {
+        if (s.pairKey == null || s.why != null || s.loop != null || !RollEdit.fresh(o, s.plan)) return null;
+        Ctx c = ctxOf(s);
+        MixOverride r = RollEdit.seed(o, s.plan, s.D, c.beatSec, c.unit, positionOf(s, true, s.plan.mixOutTrackTime, false, false),
+                positionOf(s, false, s.plan.mixInTrackTime, false, false));
+        if (r == null) return null;
+        seedPair = s.pairKey;
+        for (int k = 0; k < seedLanes.length; k++) seedLanes[k] = laneText(r, k);
+        return r;
+    }
+
+    private static String laneText(MixOverride o, int lane) {
+        MixOverride.Drawing d = drawingOf(o, lane);
+        return d == null ? null : String.valueOf(d.toJson(LANES[lane]));
+    }
+
+    private static boolean seeded(String pair, MixOverride o, int lane) {
+        return pair != null && pair.equals(seedPair) && seedLanes[lane] != null && seedLanes[lane].equals(laneText(o, lane));
+    }
+
+    /** Runs [then]; when it takes a build-up's roll away with drawings of the user's own, asked first. */
+    private static void toAuto(MixOverride o, Runnable then) {
+        int own = 0;
+        if (RollEdit.isRoll(o.cuesOut)) {
+            String pair = Automix.overview().pairKey;
+            for (int k = 0; k < MixOverride.LANE_COUNT; k++) if (drawingOf(o, k) != null && !seeded(pair, o, k)) own++;
+        }
+        if (own == 0) {
+            then.run();
+            return;
+        }
+        confirmReplace(own, "Auto builds this mix again, without the drawn " + (own > 1 ? "lanes." : "lane."), () -> {
+            MixOverride now = current();
+            if (now == null) return;
+            undo.push(Automix.overview().pairKey, now, now.bars);
+            drawKey = null;
+            then.run();
+        });
     }
 
     /**
@@ -1279,8 +1364,11 @@ final class MixOverview {
      * (capIncomingSkip, the vocal re-route) don't move it once the window is the user's.
      */
     static void windowWith(Overview s, MixOverride o, boolean out, MixOverride.Position pos) {
-        if (out) o.out = pos;
-        else {
+        if (out) {
+            // (a build-up's roll goes with its song)
+            RollEdit.move(o, pos.sec - (o.out != null ? o.out.sec : s.plan.mixOutTrackTime));
+            o.out = pos;
+        } else {
             // moving the mix-in keeps B's late entry (mix-file.md rule 2)
             double late = o.in != null ? o.in.delaySec : 0;
             if (late > 0 && !(pos.delaySec > 0)) pos.delaySec = late;
@@ -1298,7 +1386,7 @@ final class MixOverview {
         Overview s = Automix.overview();
         if (!windowEditable(s)) return;
         double late = v >= 0.001 ? Math.round(Math.min(v, 60) * 1000) / 1000.0 : 0;
-        MixOverride o = s.override != null ? s.override.copy() : new MixOverride();
+        MixOverride o = windowBase(s);
         double was = o.in != null ? o.in.delaySec : 0;
         if (Math.abs(late - was) < 1e-9) return;
         if (late == 0 && o.in == null) return;
@@ -1314,7 +1402,7 @@ final class MixOverview {
     private static void nudge(boolean out, int dir) {
         Overview s = Automix.overview();
         if (!windowEditable(s)) return;
-        MixOverride o = s.override != null ? s.override.copy() : new MixOverride();
+        MixOverride o = windowBase(s);
         MixOverride.Position now = out ? o.out : o.in;
         if (now == null) now = positionOf(s, out, out ? s.plan.mixOutTrackTime : s.plan.mixInTrackTime, false, false);
         int n = now.nudgeMs + dir * NUDGE_MS;
@@ -2128,6 +2216,8 @@ final class MixOverview {
                     double tt = track(o, lane, t) + sh;
                     if (Double.isNaN(tt) || tt < 0) continue;
                     double ta = track(o, lane, T(x, w)) + sh, tb = track(o, lane, T(x + step, w)) + sh;
+                    // (a column over a cue jump: only the spot in its middle, not all between the two)
+                    if (tb < ta || tb - ta > 4 * (T(x + step, w) - T(x, w))) ta = tb = tt;
                     double from = Math.min(tt, Double.isNaN(ta) ? tt : ta), to = Math.max(tt, Double.isNaN(tb) ? tt : tb);
                     if (!wave.peaks(from, to, v)) continue;
                     // dimmed outside the window (§14 rule 3): the playing song after it, the next song

@@ -300,7 +300,7 @@ final class PlayerScreen {
         // Apple Music's column: art | title row | lyric | seek bar + controls | YT's chips. The lyric line sits
         // right over the bar and the title right over the lyric (the user, 2026-12-22), measured from what is
         // seen: the artist's line and the bar's track, not YT's padding around them.
-        int hLyric = dp(a, 32), hCtl = controls.getHeight();
+        int hLyric = dp(a, 32), hCtl = controls.getMeasuredHeight(); // (measured: centreTransport may have made it taller)
         View bar = decor.findViewById(id(a, "time_bar"));
         View tv = song.findViewById(id(a, "title")), av = song.findViewById(id(a, "artist"));
         int hSong = av != null && av.isShown() && av.getHeight() > 0 ? top(av) - top(song) + av.getHeight() : song.getHeight();
@@ -362,6 +362,7 @@ final class PlayerScreen {
         int ctlY = y;
         y += hCtl + gChips;
         if (chips != null && hChips > 0) place(chips, y);
+        centreTransport(a, controls, bar, chips != null && hChips > 0 ? y : -1);
 
         int oy = top(overlay);
         for (int i = 0; i < overlay.getChildCount(); i++) overlay.getChildAt(i).setVisibility(View.VISIBLE);
@@ -409,6 +410,46 @@ final class PlayerScreen {
 
     private static void statsSide(int gravity) {
         if ((stats.getGravity() & Gravity.HORIZONTAL_GRAVITY_MASK) != gravity) stats.setGravity(gravity);
+    }
+
+    /**
+     * Previous, play and next in the middle between the line under the seek bar (YT's times, our quality
+     * badge) and the chips' pills (the user, 2026-12-22): both end 6-7 dp past their view's edge. Only
+     * ever lower than YT's own place, by up to 24 dp; chipsY -1: no chips, YT's own place.
+     */
+    private static void centreTransport(Activity a, View controls, View bar, int chipsY) {
+        View row = controls.findViewById(id(a, "controls_container"));
+        if (row == null || row.getHeight() == 0) return;
+        if (bar == null || !bar.isShown() || chipsY < 0) {
+            putBack(row);
+            fit(controls, row, 0);
+            return;
+        }
+        float[] s = moved.get(row);
+        int own = top(row) - (s == null ? 0 : Math.round(row.getTranslationY() - s[0]));
+        int from = top(bar) + bar.getHeight() + dp(a, 7), to = chipsY + dp(a, 6);
+        int down = (from + to - row.getHeight()) / 2 - own;
+        place(row, own + Math.max(0, Math.min(dp(a, 24), down)));
+        // its lower end may pass YT's controls view, which would cut it off and take no taps there
+        fit(controls, row, top(row) + row.getHeight());
+    }
+
+    /**
+     * The views from the row's parent up to controls reach down to screen y [bottom], or are as high as YT
+     * measured them if that is more. Without a new layout: YT's next one sets their own height again.
+     */
+    private static void fit(View controls, View row, int bottom) {
+        for (View v = row; v != null && v != controls && v.getParent() instanceof View; ) {
+            v = (View) v.getParent();
+            int h = Math.max(v.getMeasuredHeight(), bottom - top(v));
+            if (v.getHeight() != h) v.setBottom(v.getTop() + h);
+        }
+    }
+
+    /** Undo place() for one view. */
+    private static void putBack(View v) {
+        float[] s = v == null ? null : moved.remove(v);
+        if (s != null && Math.abs(v.getTranslationY() - s[1]) < 0.5f) v.setTranslationY(s[0]);
     }
 
     /** Draw one of YT's views with its top at screenY; its own translation is kept to give back. */
@@ -617,7 +658,7 @@ final class PlayerScreen {
                 || !((View) chips.getParent()).isShown() ? 0 : chips.getHeight();
         // YT's chips go in the top bar (see below), so the left column is all sleeve: no actions row
         LandscapeLayout.Spec s = landSpec(w, h, density, il, it, ir, ib,
-                song.getHeight(), dp(a, 32), controls.getHeight(), 0, 0, stackLimit); // no volume row
+                song.getHeight(), dp(a, 32), controls.getMeasuredHeight(), 0, 0, stackLimit); // no volume row
 
         // the art: YT's player is a full-window view its WatchWhileLayout sizes itself (it ignores
         // layout params), and scaled down its bounds would still take the right column's taps; so it
@@ -677,6 +718,9 @@ final class PlayerScreen {
         sizeTo(controls, mw, -1);
         moveX(controls, s.mainL);
         place(controls, s.scrubberY + dy);
+        View row = controls.findViewById(id(a, "controls_container"));
+        putBack(row); // upright it is centred over the chips
+        fit(controls, row, 0);
         // YT's chips in the top bar, between the collapse arrow and the song/video switch, on its line
         // (they scroll, as upright); under the sleeve they took a third of a phone's height from it.
         // No room there: YT's own place and alpha.

@@ -108,6 +108,7 @@ final class MixOverview {
         owner = null;
         sub = msg = clock = note = play = pill = workText = lock = reset = badge = winReset = customToggle = filesResult = null;
         app.ayham.extension.music.automix.MixFilesPreference.changed = null;
+        Automix.replaced = null;
         bestChip = restoreChip = queueResult = analyseChip = null;
         app.ayham.extension.music.automix.AnalyseQueue.noted = null;
         songOut = songIn = work = customBox = null;
@@ -385,8 +386,16 @@ final class MixOverview {
             MixOverride o = current();
             if (o == null) return;
             // Auto on an imported mix is saved as "auto": left out, it would beat-match as Sync (mix-file.md rule 6)
-            o.beatMatch = i != 0 ? MATCH[i] : o.imported() ? "auto" : null;
-            save(o);
+            String match = i != 0 ? MATCH[i] : o.imported() ? "auto" : null;
+            if ((match == null ? "auto" : match).equals(o.beatMatchOf())) return;
+            // (a build-up's window is where the next song drops: another beat match is Auto's to build)
+            toAuto(o, () -> {
+                MixOverride now = current();
+                if (now == null) return;
+                RollEdit.toAuto(now);
+                now.beatMatch = match;
+                save(now);
+            });
         }));
         // (the length is the pill on the window: §14 rule 7)
         // the window: nudges of each song, and back to where the planner puts it
@@ -458,6 +467,7 @@ final class MixOverview {
             if (s.pairKey != null && v.isEnabled()) {
                 refusedNote = "";
                 pendingDrawPair = null;   // a Draw asked before Reset: Auto's next blend isn't drawn
+                undo.pushWhole(s.pairKey, s.override);
                 Automix.setOverride(s.pairKey, null);
                 if (view != null) view.sig = "";
             }
@@ -488,6 +498,7 @@ final class MixOverview {
         card.addView(files);
         showFilesResult();
         app.ayham.extension.music.automix.MixFilesPreference.changed = MixOverview::showFilesResult;
+        Automix.replaced = undo::pushWhole;   // an import over this pair's edit: Undo brings it back (editor.md §10)
 
         // best-mix.md rule 1: the Queue row (Best Mix order, Restore order), its line under it
         LinearLayout queue = new LinearLayout(a);

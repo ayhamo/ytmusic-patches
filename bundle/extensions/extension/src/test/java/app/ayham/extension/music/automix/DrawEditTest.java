@@ -199,6 +199,26 @@ public class DrawEditTest {
         assertEquals(0, DrawEdit.barsToSave(0, 4, "crossfade"));
     }
 
+    /** editor.md §10: Reset, and an import over the edit, come back whole. */
+    @Test
+    public void undoBringsAResetEditBackWhole() {
+        DrawEdit.Undo u = new DrawEdit.Undo();
+        MixOverride o = new MixOverride();
+        o.preset = "smooth";
+        o.bars = 8;
+        o.beatMatch = "off";
+        o.out = MixOverride.positionOf(100, 0.4, 0.5, false, false);
+        u.pushWhole("a>b", null);
+        assertTrue("nothing to bring back", !u.has("a>b"));
+        u.pushWhole("a>b", o);
+        MixOverride imported = new MixOverride();
+        imported.preset = "fade";
+        imported.bars = 16;
+        MixOverride back = u.undo("a>b", imported);
+        assertEquals(Json.write(o.toJson()), Json.write(back.toJson()));
+        assertNull(u.undo("a>b", back));
+    }
+
     @Test
     public void undoGoesBackPerPairAndKeepsAHandPickedLength() {
         DrawEdit.Undo u = new DrawEdit.Undo();

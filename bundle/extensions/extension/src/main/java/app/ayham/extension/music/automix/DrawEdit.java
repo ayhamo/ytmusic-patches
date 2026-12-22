@@ -304,6 +304,8 @@ public final class DrawEdit {
             final String pair;
             final MixOverride before;
             final int barsAfter;
+            /** The whole edit comes back, its window too (Reset, an import over it). */
+            boolean whole;
 
             Step(String pair, MixOverride before, int barsAfter) {
                 this.pair = pair;
@@ -318,6 +320,13 @@ public final class DrawEdit {
         public void push(String pair, MixOverride before, int barsAfter) {
             steps.addLast(new Step(pair, before == null ? null : before.copy(), barsAfter));
             while (steps.size() > UNDO_MAX) steps.removeFirst();
+        }
+
+        /** Before Reset, or an import that replaces [pair]'s edit, takes it away (editor.md §10): undone, it is all back. */
+        public void pushWhole(String pair, MixOverride before) {
+            if (pair == null || before == null) return;
+            push(pair, before, before.bars);
+            steps.peekLast().whole = true;
         }
 
         public boolean has(String pair) {
@@ -338,6 +347,7 @@ public final class DrawEdit {
             while (!steps.isEmpty() && !steps.peekLast().pair.equals(pair)) steps.removeLast();
             Step s = steps.pollLast();
             if (s == null) return null;
+            if (s.whole) return s.before.copy();
             MixOverride c = now != null ? now.copy() : new MixOverride();
             MixOverride b = s.before;
             c.preset = b != null ? b.preset : null;

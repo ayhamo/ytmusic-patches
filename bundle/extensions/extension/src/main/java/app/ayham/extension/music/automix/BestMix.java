@@ -869,6 +869,13 @@ public final class BestMix {
         }
     }
 
+    /** Rule 9.6, pressed again: the first press's order [first], then the songs of [now] new to it. */
+    static List<String> inOrderOf(List<String> first, List<String> now) {
+        java.util.Set<String> all = new java.util.LinkedHashSet<>(first);
+        all.addAll(now);
+        return new ArrayList<>(all);
+    }
+
     /**
      * Shuffle turned on (rule 9.6): YT's Shuffle reorders the whole queue, the songs already played
      * too, so the ones before the playing song are no longer the ones that were. Read on each check:

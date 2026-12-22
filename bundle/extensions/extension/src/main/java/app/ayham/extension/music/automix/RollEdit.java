@@ -28,6 +28,19 @@ public final class RollEdit {
         return true;
     }
 
+    /**
+     * Whether a saved roll still plays as saved on the plan [p] (automix.js rollFits): from its own mix-out, as a
+     * plain blend, its last repeats ending with the window (each stretch is as long as the rest after it).
+     */
+    static boolean fits(MixOverride o, Planner.Plan p) {
+        if (p.fallback || p.handoff || p.bridge || p.shape != null || p.glide != null
+                || !("blend".equals(p.style) || "crossfade".equals(p.style))) return false;
+        if (o.out != null && !Double.isNaN(o.out.sec) && Math.abs(p.mixOutTrackTime - o.out.sec) > 0.05) return false;
+        double[][] c = o.cuesOut;
+        int n = c.length;
+        return Math.abs(c[n - 1][0] + (c[n - 1][0] - c[n - 2][0]) - p.durationSec) < 0.1;
+    }
+
     /** Whether an edit of [o] is the first one of Auto's own build-up: seed() before it. */
     public static boolean fresh(MixOverride o, Planner.Plan m) {
         return m != null && m.tools != null && m.tools.build && isRoll(m.cuesOut) && m.curves != null
@@ -75,14 +88,14 @@ public final class RollEdit {
     /** A preset picked, not Custom: the roll goes; Auto ([auto]) places its window itself again too. */
     public static void presetPicked(MixOverride o, boolean auto) {
         if (!isRoll(o.cuesOut)) return;
-        o.cuesOut = null;
+        o.cuesOut = o.cuesIn = null;
         if (auto) o.out = o.in = null;
     }
 
-    /** Another length, or the window set back to Auto: Auto builds it again (its window is where B drops). */
+    /** Another length or beat match, or the window set back to Auto: Auto builds it again (its window is where B drops). */
     public static void toAuto(MixOverride o) {
         if (!isRoll(o.cuesOut)) return;
-        o.cuesOut = null;
+        o.cuesOut = o.cuesIn = null;
         o.out = o.in = null;
         o.preset = null;
         for (int k = 0; k <= MixOverride.LOOPING; k++) o.setLane(k, null);

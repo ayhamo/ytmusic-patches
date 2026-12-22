@@ -37,13 +37,12 @@ public final class MixOverride {
 
     /**
      * One pair's edit into [saved] as Automix.setOverride saves it (editor.md §1): normalized, stamped
-     * with [engine] and [now], kept (keep). Returns why it was refused (nothing is refused since the
+     * with [now], kept (keep). Returns why it was refused (nothing is refused since the
      * caps went, 2026-12-11; callers still read it), or null. Not stored: the caller writes [saved] once.
      */
-    static String saveInto(LinkedHashMap<String, MixOverride> saved, String key, MixOverride ov, int engine, long now) {
+    static String saveInto(LinkedHashMap<String, MixOverride> saved, String key, MixOverride ov, long now) {
         ov = normalize(ov);
         if (ov != null) {
-            ov.engine = engine;
             ov.savedAt = now;
         }
         keep(saved, key, ov);
@@ -51,9 +50,9 @@ public final class MixOverride {
     }
 
     /** Many pairs' edits into [saved] in order (a mix file's import): why each was refused, null where saved. */
-    static List<String> saveAllInto(LinkedHashMap<String, MixOverride> saved, List<String> keys, List<MixOverride> ovs, int engine, long now) {
+    static List<String> saveAllInto(LinkedHashMap<String, MixOverride> saved, List<String> keys, List<MixOverride> ovs, long now) {
         List<String> why = new ArrayList<>(keys.size());
-        for (int i = 0; i < keys.size(); i++) why.add(saveInto(saved, keys.get(i), ovs.get(i), engine, now));
+        for (int i = 0; i < keys.size(); i++) why.add(saveInto(saved, keys.get(i), ovs.get(i), now));
         return why;
     }
 
@@ -146,7 +145,6 @@ public final class MixOverride {
     public double[][] cuesOut;
     /** Only in picks migrated from {style, bars}: blend | filter, the planner's own mix forced. */
     public String family;
-    public int engine;
     public long savedAt;
 
     /** A window position on a song's grid (override.schema.json $defs.position). */
@@ -220,7 +218,6 @@ public final class MixOverride {
         o.cuesIn = cuesIn;   // (never changed in place: a new array when edited)
         o.cuesOut = cuesOut;
         o.family = family;
-        o.engine = engine;
         o.savedAt = savedAt;
         o.migrated = migrated;
         o.retiredPreset = retiredPreset;
@@ -420,7 +417,6 @@ public final class MixOverride {
         o.lock = Boolean.TRUE.equals(m.get("lock"));
         o.gridBpm = m.get("gridBpm") instanceof Number ? ((Number) m.get("gridBpm")).doubleValue() : 0;
         o.family = str(m.get("family"));
-        o.engine = intOf(m.get("engine"), 0);
         o.savedAt = m.get("savedAt") instanceof Number ? ((Number) m.get("savedAt")).longValue() : 0;
         return normalize(o);
     }
@@ -501,7 +497,6 @@ public final class MixOverride {
         n.lock = o.lock;
         // the tempo of A the beats count on (mix-file.md rule 2): not an edit on its own
         if (o.gridBpm >= 20 && o.gridBpm <= 400) n.gridBpm = Math.round(o.gridBpm * 100) / 100.0;
-        n.engine = o.engine;
         n.savedAt = o.savedAt;
         return n;
     }
@@ -645,7 +640,6 @@ public final class MixOverride {
         if (lock) m.put("lock", true);
         if (gridBpm > 0) m.put("gridBpm", gridBpm);
         if (family != null) m.put("family", family);
-        if (engine > 0) m.put("engine", engine);
         if (savedAt > 0) m.put("savedAt", savedAt);
         return m;
     }

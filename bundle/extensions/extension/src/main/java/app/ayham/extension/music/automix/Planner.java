@@ -22,8 +22,8 @@ public final class Planner {
 
     /** The extension's automix settings. */
     public static final class Settings {
-        /** 1: Original AutoDJ, 2: Advanced AutoDJ, 3: Automix v2 (AutoDJ plus v2's rules). */
-        public int version = 1;
+        /** 3: Automix v2, the only one the app plays (Automix.ENGINE). 1 and 2: the retired Original and Classic, for tests only. */
+        public int version = 3;
         /** Advanced AutoDJ's key-aware blend length. */
         public boolean keyAware;
         /** 0: Auto; else "Up to N bars". */
@@ -373,6 +373,8 @@ public final class Planner {
      */
     public static Plan plan(Settings s, String fromId, String toId, Analysis from, Analysis to, double durationSec,
                             double pos, double earliest, Sung sung, MixOverride ov, double speedOut, double speedIn, boolean curator) {
+        final Settings asked = s;
+        final MixOverride saved = ov;
         double sOut = speedOut > 0 ? speedOut : 1, sIn = speedIn > 0 ? speedIn : 1;
         double[] sp = Math.abs(sOut - 1) >= 1e-4 || Math.abs(sIn - 1) >= 1e-4 ? new double[]{sOut, sIn} : null;
         List<String> notes = new ArrayList<>();
@@ -414,6 +416,15 @@ public final class Planner {
         } finally {
             PINNED.set(pinnedBefore);
             SPEED_OUT.set(speedBefore);
+        }
+        // a saved build-up whose window isn't the one played (its mix-out has passed, another tempo or speed): its roll
+        // and chops would miss the beat and the drop, so Auto plans the pair again (editor.md §7, automix.js rollFits)
+        if (from != null && to != null && ov != null && !ov.loop() && RollEdit.isRoll(ov.cuesOut) && !RollEdit.fits(ov, p)) {
+            MixOverride rest = saved.copy();
+            RollEdit.toAuto(rest);
+            Plan again = plan(asked, fromId, toId, from, to, durationSec, pos, earliest, sung, rest, speedOut, speedIn, curator);
+            note(again, "the saved build-up doesn't fit here any more: Auto's mix instead");
+            return again;
         }
         // each song's speed: A plays at its own from before the mix (the blend's outRate is it), B at its own
         if (sp != null) {

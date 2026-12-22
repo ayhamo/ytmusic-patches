@@ -250,6 +250,25 @@ val playerFeaturesPatch = patch(
             } ?: log.info("Features: Morphe has no seek crossfade (before 2.5.0)")
         } ?: log.warning("Features: Morphe crossfade class not in app, crossfade hooks skipped")
 
+        // Morphe's SponsorBlock: no skip during a mix, nor in the part a mix brought the song in at.
+        mutableClassDefByOrNull("Lapp/morphe/extension/shared/sponsorblock/SegmentPlaybackController;")?.methods?.firstOrNull {
+            it.name == "skipSegment" && it.returnType == "V" && AccessFlags.STATIC.isSet(it.accessFlags) && it.parameterTypes.size == 2 &&
+                (it.implementation?.registerCount ?: 0) > 2
+        }?.let { method ->
+            method.addInstructionsWithLabels(
+                0,
+                """
+                    invoke-static/range { p0 .. p0 }, Lapp/ayham/extension/music/automix/Automix;->holdSkip(Ljava/lang/Object;)Z
+                    move-result v0
+                    if-eqz v0, :skip
+                    return-void
+                    :skip
+                    nop
+                """,
+            )
+            log.info("Features: no SponsorBlock skip during a mix")
+        } ?: log.warning("Features: Morphe's SponsorBlock skip not found; it may skip during a mix")
+
         // Item 3: seek on YT's ExoPlayer. Morphe already adds speed (patch_setPlaybackParameters).
         var exoImplType: String? = null
         classDefForEach { classDef ->

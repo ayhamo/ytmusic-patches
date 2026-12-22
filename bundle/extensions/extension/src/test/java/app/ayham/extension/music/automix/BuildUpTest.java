@@ -338,6 +338,30 @@ public class BuildUpTest {
         assertEquals(o.out.sec, back.out.sec, 1e-9);
     }
 
+    /** editor.md §7: a saved build-up plays as saved only while its window does; else Auto plans the pair, said. */
+    @Test
+    public void aSavedBuildUpThatNoLongerFitsIsAutosAgain() {
+        Planner.Settings s = new Planner.Settings();
+        s.version = 3;
+        s.noHistory = true;
+        Analysis next = b();
+        next.introEndSec = 32.4;
+        MixOverride o = seed(real(null));
+        Planner.Plan p = real(o);
+        assertTrue(String.valueOf(p.warnings), RollEdit.isRoll(p.cuesOut) && RollEdit.fits(o, p));
+        assertEquals("custom", p.preset);
+        // its mix-out has passed
+        double late = p.mixOutTrackTime + 1;
+        Planner.Plan q = Planner.plan(s, "a", "b", plain(), next, 200, late, late + PlannerTest.EARLIEST_LEAD, null, o, 1, 1);
+        assertTrue(String.valueOf(q.warnings), String.valueOf(q.warnings).contains("the saved build-up doesn't fit here any more"));
+        assertNull(q.preset);
+        assertTrue(q.mixOutTrackTime >= late);
+        assertTrue("the saved edit itself stays", RollEdit.isRoll(o.cuesOut) && "custom".equals(o.preset));
+        // a length that isn't the roll's
+        o.cuesOut[o.cuesOut.length - 1][0] += 0.5;
+        assertTrue(!RollEdit.fits(o, p));
+    }
+
     /** editor.md §14 rule 3: the overview draws A through its roll. */
     @Test
     public void theOverviewDrawsTheRoll() {

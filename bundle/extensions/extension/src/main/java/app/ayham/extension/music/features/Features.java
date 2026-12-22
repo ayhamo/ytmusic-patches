@@ -190,7 +190,7 @@ public final class Features {
                 startLyricsPoll();
                 EqPresets.register(appContext);
                 watchLifecycle(activity.getApplication());
-                OfflineIndex.start(appContext); // downloads: lyrics put back, removed songs' files, unfinished ones
+                OfflineIndex.start(appContext); // downloads: old lyrics handed to Morphe, removed songs' files, unfinished ones
                 // Phase 4 debug: the Direct-mode spike, only with directSpike=1 in spike.properties
                 if ("1".equals(readProps().getProperty("directSpike"))) {
                     app.ayham.extension.music.addons.DirectSpike.register(appContext);
@@ -314,17 +314,23 @@ public final class Features {
         try {
             Object setting = Class.forName("app.morphe.extension.shared.settings.SharedYouTubeSettings")
                     .getField("DISABLE_DRC_AUDIO").get(null);
-            Method save = null;
-            for (Method m : setting.getClass().getMethods()) {
-                if (m.getName().equals("save") && m.getParameterTypes().length == 1) save = m;
-            }
-            if (save == null) throw new NoSuchMethodException("save");
-            save.invoke(setting, Boolean.TRUE);
+            saveSetting(setting, Boolean.TRUE);
             sp.edit().putBoolean(DRC_DEFAULT_DONE, true).apply();
             Log.i(TAG, "Disable DRC audio switched on (once): addon levels are matched to the non-DRC stream");
         } catch (Throwable t) {
             Log.w(TAG, "Disable DRC audio not set", t);
         }
+    }
+
+    /** Saves a value in one of Morphe's settings (its own save, so its screen shows it). */
+    static void saveSetting(Object setting, Object value) throws ReflectiveOperationException {
+        for (Method m : setting.getClass().getMethods()) {
+            if (m.getName().equals("save") && m.getParameterTypes().length == 1) {
+                m.invoke(setting, value);
+                return;
+            }
+        }
+        throw new NoSuchMethodException("save");
     }
 
     private static void checkMorpheReachable() {

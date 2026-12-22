@@ -9,11 +9,9 @@ import java.io.ByteArrayOutputStream;
 import java.io.File;
 import java.io.InputStream;
 import java.io.OutputStream;
-import java.lang.reflect.Method;
 import java.net.HttpURLConnection;
 import java.net.URL;
 import java.nio.charset.StandardCharsets;
-import java.util.List;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 
@@ -21,21 +19,18 @@ import java.util.concurrent.ConcurrentHashMap;
  * Full offline: when YT's native download saves a song, the rest of what its player shows is
  * saved with it, so a downloaded song looks the same with no network:
  * <ul>
- *   <li>its lyrics, from Morphe's providers in the user's order, into Morphe's own lyrics store
- *   (the same track key Morphe's player uses: YT Music's title and artist, cleaned by Morphe);</li>
  *   <li>its animated art clip, into the app's files (not the 80 MB cache), saved against the
  *   video id so the canvas finds it offline;</li>
  *   <li>its canvas (Spotify's, or a loop of the music video), the same way;</li>
  *   <li>its video type, for automix's rules;</li>
  *   <li>when the download popup picked lossless: the addon's file (AddonDownloads.enqueue).</li>
  * </ul>
- * The popup's choices say which of these are saved.
+ * The popup's choices say which of these are saved. The lyrics are Morphe's to save (MorpheLyrics).
  * YT saves the thumbnail and the player data itself. Two songs at a time in the background (a
  * whole playlist saved at once would otherwise ask every server for every song at once), once per run.
  */
 final class OfflineExtras {
     private static final String TAG = "AyhamDownloads";
-    private static final String LYRICS = "app.morphe.extension.music.patches.lyrics.";
     private static final Set<String> done = ConcurrentHashMap.newKeySet();
     private static final java.util.concurrent.ExecutorService worker =
             java.util.concurrent.Executors.newFixedThreadPool(2, r -> new Thread(r, "ayham-offline-extras"));
@@ -71,7 +66,6 @@ final class OfflineExtras {
                 if (title.isEmpty()) return;
                 if (ch.lossless) app.ayham.extension.music.addons.AddonDownloads.enqueue(c, videoId, title, artist,
                         type.contains("OMV") || type.contains("UGC"), ch.tier);
-                if (ch.lyrics) Log.i(TAG, "offline extras " + videoId + ": lyrics " + lyrics(c, videoId, title, artist, length));
                 if (ch.art) Log.i(TAG, "offline extras " + videoId + ": art clip " + clip(c, videoId, title, artist));
                 if (ch.canvas) Log.i(TAG, "offline extras " + videoId + ": canvas " + canvas(c, videoId, title, artist));
             } catch (Throwable t) {
@@ -119,70 +113,6 @@ final class OfflineExtras {
             buf.write(b, 0, n);
         }
         return buf.toString("UTF-8");
-    }
-
-    /**
-     * Morphe's own lyrics prefetch, for this song: its search providers in the user's order, the
-     * first valid answer stored in its lyrics store under the track key its player looks up.
-     */
-    private static String lyrics(Context c, String videoId, String title, String artist, int length) throws Exception {
-        Class<?> settings = Class.forName("app.morphe.extension.music.settings.Settings");
-        Object enabled = settings.getField("LYRICS_ENABLED").get(null);
-        if (!(boolean) enabled.getClass().getMethod("get").invoke(enabled)) return "skipped (Morphe's lyrics are off)";
-        Object source = settings.getField("LYRICS_SOURCE").get(null);
-        String order = (String) source.getClass().getMethod("get").invoke(source);
-        Class<?> providersType = Class.forName(LYRICS + "LyricsProviders");
-        List<?> providers = (List<?>) providersType.getMethod("searchableProviders", List.class)
-                .invoke(null, providersType.getMethod("providersInOrder", String.class).invoke(null, order));
-        String[] clean = (String[]) Class.forName(LYRICS + "model.MetadataCleaner")
-                .getMethod("parseCleanTitleAndArtist", String.class, String.class).invoke(null, title, artist);
-        Class<?> trackType = Class.forName(LYRICS + "model.TrackInfo");
-        Object track = trackType.getConstructor(String.class, String.class, String.class, int.class)
-                .newInstance(clean[1], clean[0], "", length);
-        Class<?> lyricsType = Class.forName(LYRICS + "model.Lyrics");
-        Class<?> match = Class.forName(LYRICS + "LyricsMatch");
-        Class<?> cache = Class.forName(LYRICS + "storage.LyricsCache");
-        Method fetch = Class.forName(LYRICS + "requests.LyricsProvider").getMethod("fetch", trackType);
-        Object notFound = lyricsType.getField("NOT_FOUND").get(null);
-        for (Object p : providers) {
-            Object r;
-            try {
-                r = fetch.invoke(p, track);
-            } catch (Throwable t) {
-                continue;
-            }
-            if (r == null) continue;
-            Object l = r.getClass().getMethod("lyrics").invoke(r);
-            if (l == null || l == notFound) continue;
-            if (!(boolean) match.getMethod("isValidLyrics", lyricsType, trackType).invoke(null, l, track)) continue;
-            String src = (String) match.getMethod("cacheSourceFor", lyricsType).invoke(null, l);
-            cache.getMethod("put", trackType, String.class, lyricsType, String.class).invoke(null, track, src, l, null);
-            keepLyrics(c, videoId, cache, trackType, track, src);
-            return "saved from " + p.getClass().getSimpleName() + " for '" + clean[0] + " - " + clean[1] + "'";
-        }
-        return "none found";
-    }
-
-    /**
-     * Our copy of Morphe's lyrics file (its cache keeps a set number and trims the oldest), put
-     * back at start when trimmed; noted so deleting the song deletes both.
-     */
-    private static void keepLyrics(Context c, String videoId, Class<?> cache, Class<?> trackType, Object track, String src) {
-        try {
-            Method key = cache.getDeclaredMethod("key", trackType, String.class);
-            Method file = cache.getDeclaredMethod("cacheFile", String.class);
-            key.setAccessible(true);
-            file.setAccessible(true);
-            File f = (File) file.invoke(null, key.invoke(null, track, src));
-            if (f == null || !f.exists()) return;
-            File copy = new File(OfflineIndex.dir(c), "lyrics/" + videoId + ".lrc");
-            OfflineIndex.copy(f, copy);
-            File raw = new File(f.getPath() + ".raw");
-            if (raw.exists()) OfflineIndex.copy(raw, new File(copy.getPath() + ".raw"));
-            OfflineIndex.note(c, videoId, OfflineIndex.LYRICS, f.getAbsolutePath() + "|" + copy.getAbsolutePath());
-        } catch (Throwable t) {
-            Log.w(TAG, "offline lyrics copy failed for " + videoId + ": " + t);
-        }
     }
 
     /** The song's Spotify canvas, kept in files/ayham-offline/spotify (no cap) and saved against the video id. */

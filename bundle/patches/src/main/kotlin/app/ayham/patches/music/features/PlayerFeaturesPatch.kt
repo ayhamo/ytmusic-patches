@@ -269,7 +269,7 @@ val playerFeaturesPatch = patch(
                 // groups (the keys are the same as before the groups, so nothing set is lost).
                 listOf(
                     Triple("ayham_features", "Player screen", listOf(
-                        Triple("ayham_ui", "Apple Music style player", "The now-playing screen laid out like upstream: info lines, title, lyric line, seek bar, big controls, volume and output. YT's own buttons and menus stay underneath, so Morphe's settings still apply to them."),
+                        Triple("ayham_ui", "Apple Music style player", "The now-playing screen laid out like upstream: info lines, title, lyric line, seek bar, big controls and output. YT's own buttons and menus stay underneath, so Morphe's settings still apply to them."),
                         Triple("ayham_fullArt", "Fullscreen cover art", "On the Apple Music style screen in portrait, the cover fills the top of the screen and fades into the colours below while a song plays (or its animated cover shows); paused, it goes back to a card. Also in the player's … menu."),
                         Triple("ayham_stats", "Stats lines", "The audio format (codec, bitrate, channels, itag) and automix's status for this and the next song."),
                         Triple("ayham_bestPartButton", "Best part button", "A button under the seek bar jumps to the song's best part (the part people replay most, or the one you set by holding it) early in the song. Off: only the mark on the bar and the menu's Play from the best part stay."),
@@ -351,7 +351,7 @@ val playerFeaturesPatch = patch(
                             setAttribute("android:dependency", "ayham_canvas")
                         }
                         // the download popup saves these with each downloaded song; a row empties one kind
-                        if (key == "ayham_native") listOf("lyrics", "art", "canvas").forEach { kind ->
+                        if (key == "ayham_native") listOf("art", "canvas").forEach { kind ->
                             appendChild("app.ayham.extension.music.features.ClearOfflinePreference") {
                                 setAttribute("android:key", "ayham_clear_dl_$kind")
                             }

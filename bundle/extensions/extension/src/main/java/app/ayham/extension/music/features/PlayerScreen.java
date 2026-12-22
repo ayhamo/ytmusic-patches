@@ -37,7 +37,7 @@ import java.util.WeakHashMap;
  * Nothing of YT's is hidden or redrawn: its title row, seek bar + controls and chips row stay
  * YT's views and only get drawn in upstream's order (translationY, given back whenever the player
  * collapses, a sheet opens or the switch goes off). Ours fills the gaps between them, as in
- * upstream: the artwork mesh behind the page, the stats on the art's lower edge, the lyric line
+ * upstream: the artwork mesh behind the page, the stats right over the title, the lyric line
  * under the title (filled word by word when the lyrics carry word timings)
  * and the automix band on YT's seek bar. YT's chips row stays whole, under the controls (its
  * Lyrics chip and the swipe-up sheet cover lyrics and the queue); YT's cast button stays in its top bar. Every text and icon is white at a fixed alpha.
@@ -361,8 +361,10 @@ final class PlayerScreen {
         int oy = top(overlay);
         for (int i = 0; i < overlay.getChildCount(); i++) overlay.getChildAt(i).setVisibility(View.VISIBLE);
         moveTo(lyricRow, lyricY - oy);
-        // the stats stay where the square art would end (the grown banner runs on to the title)
-        moveTo(stats, Math.min(FullArt.drawnBottom(), FullArt.squareBottom()) - dp(a, 10) - stats.getHeight() - oy);
+        // the stats right over the title, from its left edge (the user, 2026-12-22);
+        // an Arabic title starts there too, YT keeps its row left to right
+        statsSide(Gravity.LEFT);
+        moveTo(stats, titleTop - dp(a, 4) - stats.getHeight() - oy);
         // the "..." at the title row's end, centred on it; the row ends before it
         int g = dp(a, 34), right = decor.getWidth() - (song.getLeft() > 0 ? song.getLeft() : dp(a, 20));
         View titleView = tv;
@@ -398,6 +400,10 @@ final class PlayerScreen {
                     + ", chips " + (chips == null ? -1 : top(chips))
                     + ", sheet " + sheetTop + " (slack " + extra + "px)");
         }
+    }
+
+    private static void statsSide(int gravity) {
+        if ((stats.getGravity() & Gravity.HORIZONTAL_GRAVITY_MASK) != gravity) stats.setGravity(gravity);
     }
 
     /** Draw one of YT's views with its top at screenY; its own translation is kept to give back. */
@@ -721,7 +727,8 @@ final class PlayerScreen {
                 bar != null && bar.isShown() ? left(bar) + bar.getWidth() : 0);
         frame(lyricRow, span[0] - ox, span[1], KEEP);
         moveTo(lyricRow, s.lyricY - oy);
-        // the stats on the art's lower edge, as upright
+        // the stats on the art's lower edge, centred (upright they are over the title)
+        statsSide(Gravity.CENTER_HORIZONTAL);
         frame(stats, s.artL - ox, s.artSize, KEEP);
         moveTo(stats, s.artT + s.artSize - dp(a, 10) - stats.getHeight() - oy);
         // the "..." at the title row's end
@@ -2392,7 +2399,7 @@ final class PlayerScreen {
         View t = song == null ? null : song.findViewById(id(a, "title"));
         if (t != null && t.getLeft() > 0) side = t.getLeft();
 
-        // upstream's SleeveNerdStats: centred labelSmall with a soft black shadow; the stream line at
+        // upstream's SleeveNerdStats: labelSmall with a soft black shadow; the stream line at
         // 65% white, the Automix line under it at 50% (up to two lines)
         stats = text(a, 11, 0xA6FFFFFF, false);
         stats.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
@@ -2400,7 +2407,7 @@ final class PlayerScreen {
         stats.setMaxLines(3);
         stats.setGravity(Gravity.CENTER_HORIZONTAL);
         stats.setShadowLayer(dp(a, 4), 0, dp(a, 1), 0x8C000000);
-        overlay.addView(stats, at(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, side + dp(a, 12)));
+        overlay.addView(stats, at(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, side));
         // the automix line opens the Automix overview (the extension's Automix toast does the same)
         stats.setOnClickListener(v -> MixOverview.show(a));
 

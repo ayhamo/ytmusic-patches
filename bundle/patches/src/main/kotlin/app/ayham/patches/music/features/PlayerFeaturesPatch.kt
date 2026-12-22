@@ -376,21 +376,8 @@ val playerFeaturesPatch = patch(
                     appendChild("SwitchPreference") {
                         setAttribute("android:key", "ayham_automix_enabled")
                         setAttribute("android:title", "Automix")
-                        setAttribute("android:summary", "upstream's automix: the playing and the next song are analysed on your device (tempo, downbeats, intro, outro, where it is sung). When a song ends on its own it loops an instrumental bar into the next song, or blends on a phrase with the tempos matched. A pair it can't beatmatch gets a filter mix, an echo out or a plain hand-over.")
+                        setAttribute("android:summary", "upstream's automix: the playing and the next song are analysed on your device (tempo, downbeats, intro, outro, where it is sung). When a song ends on its own it loops an instrumental bar into the next song, or blends on a phrase with the tempos matched (songs up to 12% apart). A pair further apart, or with clashing keys or bass, gets a beatless bridge, a filter mix, an echo out or a plain hand-over.")
                         setAttribute("android:defaultValue", "true")
-                    }
-                    appendChild("$AUTOMIX.AutomixVersionPreference") {
-                        setAttribute("android:key", "ayham_automix_version")
-                        setAttribute("android:title", "Automix version")
-                        setAttribute("android:summary", "%s. Classic: upstream's automix with the phone's ideas: a blend point where the two songs don't sing over each other, a quick bass swap at the middle, the next song never more than a quarter in. Automix v2: up to 4%% apart in tempo one song is sped up, up to 12%% both glide to meet. Further apart, or with clashing keys or bass, it uses a beatless bridge, a filter mix, an echo out or a straight hand-over. Keys are always checked.")
-                        setAttribute("android:defaultValue", "2")
-                        setAttribute("android:dependency", "ayham_automix_enabled")
-                    }
-                    appendChild("SwitchPreference") {
-                        setAttribute("android:key", "ayham_automix_key_aware")
-                        setAttribute("android:title", "Shorter blend when keys clash")
-                        setAttribute("android:summary", "Classic only (Automix v2 always checks keys). Two songs in keys that don't go together get a short blend (2 bars, about 4-6 s) so the out-of-tune moment is brief. Keys that go together (the same, relative major/minor, a neighbour on the Camelot wheel) keep the normal length.")
-                        setAttribute("android:defaultValue", "false")
                     }
                     appendChild("SwitchPreference") {
                         setAttribute("android:key", "ayham_automix_apple_analysis")

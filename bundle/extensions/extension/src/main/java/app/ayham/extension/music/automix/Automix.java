@@ -52,8 +52,8 @@ public final class Automix {
     // ---------------------------------------------------------------------------------------------
     // Settings (Morphe's settings screen, its morphe_prefs file)
 
-    static final String KEY_ENABLED = "ayham_automix_enabled", KEY_VERSION = "ayham_automix_version",
-            KEY_BARS = "ayham_automix_bars", KEY_KEY_AWARE = "ayham_automix_key_aware",
+    static final String KEY_ENABLED = "ayham_automix_enabled",
+            KEY_BARS = "ayham_automix_bars",
             KEY_APPLE = "ayham_automix_apple_analysis";
 
     static SharedPreferences prefs(Context c) {
@@ -72,10 +72,10 @@ public final class Automix {
     static Planner.Settings settings() {
         SharedPreferences p = prefs(app);
         Planner.Settings s = new Planner.Settings();
-        // Original (1) is retired like on the PC: a saved 1 plays Classic (2); version 1's code stays for the audit
-        String v = p.getString(KEY_VERSION, "2");
-        s.version = "3".equals(v) ? 3 : 2;
-        s.keyAware = p.getBoolean(KEY_KEY_AWARE, false);
+        // Automix v2 (version 3) only (the user, 2026-12-22), whatever was saved. It checks keys itself, so
+        // Classic's key-clash option is off. Versions 1 and 2 stay in the planner: the spec's cases plan
+        // with them, and Best Mix scores with 2 (best-mix.md rule 6).
+        s.version = 3;
         String bars = p.getString(KEY_BARS, "auto");
         try {
             s.bars = "auto".equals(bars) ? 0 : Integer.parseInt(bars);
@@ -841,7 +841,7 @@ public final class Automix {
         if (!shown.equals(amx.shown)) {
             amx.shown = shown;
             String waiting = from == null && Analyzer.busy(id) ? " (analysing this song)" : next != null && to == null && Analyzer.busy(next) ? " (analysing the next song)" : "";
-            Log.i(TAG, String.format(Locale.US, "plan at %.1f s of %s (v%d%s, bars %s): %s%s", pos, id, s.version, s.keyAware && s.version == 2 ? ", key-aware" : "",
+            Log.i(TAG, String.format(Locale.US, "plan at %.1f s of %s (v%d, bars %s): %s%s", pos, id, s.version,
                     s.bars == 0 ? "auto" : String.valueOf(s.bars), shown, waiting));
         }
         amx.plan = p;
@@ -1158,7 +1158,7 @@ public final class Automix {
     public static String setOverride(String pairKey, MixOverride ov) {
         synchronized (Automix.class) {
             java.util.LinkedHashMap<String, MixOverride> m = overrides();
-            String refused = MixOverride.saveInto(m, pairKey, ov, settings().version == 3 ? 3 : 2, System.currentTimeMillis());
+            String refused = MixOverride.saveInto(m, pairKey, ov, settings().version, System.currentTimeMillis());
             if (refused != null) return refused;
             ov = m.get(pairKey);
             writeOverrides(m);
@@ -1180,7 +1180,7 @@ public final class Automix {
         int saved = 0;
         synchronized (Automix.class) {
             java.util.LinkedHashMap<String, MixOverride> m = overrides();
-            why = MixOverride.saveAllInto(m, pairKeys, ovs, settings().version == 3 ? 3 : 2, System.currentTimeMillis());
+            why = MixOverride.saveAllInto(m, pairKeys, ovs, settings().version, System.currentTimeMillis());
             for (int i = 0; i < why.size(); i++) {
                 if (why.get(i) != null) continue;
                 saved++;

@@ -43,7 +43,8 @@ Other versions are untested.
 
 ### Automix
 - Beat-matched transitions between songs. The songs are analysed on your phone.
-- Two engines to choose from: Classic (the default) and Automix v2, which adds tempo glides, key checks and more kinds of transition.
+- Songs up to 12% apart in tempo are matched. Pairs that can't be matched get another transition, such as a filter mix or an echo out.
+- Keys are checked, so clashing songs get a short overlap or none.
 - Uses Apple Music's beat, key and vocal data for a song when Apple has it.
 - **Transition editor:** set up the mix between two songs yourself, with waveforms, placement and curves.
 - **Mix files:** save your mixes as `.json`, load them again, or import mixes exported from Spotify.

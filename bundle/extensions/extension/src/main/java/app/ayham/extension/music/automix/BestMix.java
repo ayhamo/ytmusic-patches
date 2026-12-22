@@ -346,8 +346,8 @@ public final class BestMix {
     }
 
     /**
-     * Rule 6's settings, the bench's (spotify-benchmark.md rule 5): Auto and the app's defaults
-     * (Classic, not key-aware, as Automix.settings reads with nothing set), not the user's, and
+     * Rule 6's settings, the bench's (spotify-benchmark.md rule 5): Auto and Classic, not
+     * key-aware (the bench's engine; the app itself plays Automix v2 only), not the user's, and
      * without the mixes heard lately, so a queue scores the same on every press.
      */
     static Planner.Settings planSettings() {

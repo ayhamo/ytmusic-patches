@@ -333,9 +333,11 @@ final class PlayerScreen {
             gArt *= k; gLyric *= k; gCtl *= k; gChips *= k; gEnd *= k;
         } else {
             // tall-screen slack: up to 28dp under the transport, which lifts it and all above it off the chips
-            // (the user, 2026-12-22), the rest above the column
+            // (the user, 2026-12-22), the chips in the middle of the room down to the sheet's handle; the
+            // rest above the column
             int lift = Math.min(extra, dp(a, 28));
-            gChips += lift;
+            gChips += lift - lift * 15 / 28;
+            gEnd += lift * 15 / 28;
             gArt += extra - lift;
         }
         int y = artBottom + gArt;

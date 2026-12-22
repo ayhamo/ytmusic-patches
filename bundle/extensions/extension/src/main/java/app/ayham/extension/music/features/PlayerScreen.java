@@ -297,11 +297,17 @@ final class PlayerScreen {
             return;
         }
 
-        // upstream's column: art | title row | lyric | seek bar + controls | YT's chips.
-        int hSong = song.getHeight(), hLyric = dp(a, 32), hCtl = controls.getHeight();
+        // Apple Music's column: art | title row | lyric | seek bar + controls | YT's chips. The lyric line sits
+        // right over the bar and the title right over the lyric (the user, 2026-12-22), measured from what is
+        // seen: the artist's line and the bar's track, not YT's padding around them.
+        int hLyric = dp(a, 32), hCtl = controls.getHeight();
+        View bar = decor.findViewById(id(a, "time_bar"));
+        View tv = song.findViewById(id(a, "title")), av = song.findViewById(id(a, "artist"));
+        int hSong = av != null && av.isShown() && av.getHeight() > 0 ? top(av) - top(song) + av.getHeight() : song.getHeight();
+        int track = bar != null && bar.isShown() ? top(bar) - top(controls) + bar.getHeight() / 2 : 0;
         int hChips = chips == null ? 0 : chips.getHeight();
-        int gArt = dp(a, 14), gLyric = dp(a, 2), gCtl = dp(a, 4), gChips = dp(a, 10), gEnd = dp(a, 6);
-        int need = gArt + hSong + gLyric + hLyric + gCtl + hCtl + gChips + hChips + gEnd;
+        int gArt = dp(a, 14), gLyric = dp(a, 8), gCtl = dp(a, 8), gChips = dp(a, 10), gEnd = dp(a, 6);
+        int need = gArt + hSong + gLyric + hLyric + gCtl - track + hCtl + gChips + hChips + gEnd;
         // while the page is dragged the column keeps its room: the sheet's resting place, moved with the page
         int sheetTop = (pageY > dp(a, 2) && sheetRest > 0 ? sheetRest + pageY : sheetAt) + drop;
 
@@ -326,19 +332,13 @@ final class PlayerScreen {
             float k = Math.max(0f, 1f + extra / (float) (gArt + gLyric + gCtl + gChips + gEnd));
             gArt *= k; gLyric *= k; gCtl *= k; gChips *= k; gEnd *= k;
         } else {
-            // tall-screen slack: up to 24dp above the transport (upstream's controlSpread, whose other
-            // half went around the volume row)
-            int spread = Math.min(extra, dp(a, 24));
-            gCtl += spread;
-            // the rest above the column (the user: the whole column lower, the art bigger); it used to
-            // be split above and below, and the sheet rested [drop] higher
-            gArt += extra - spread;
+            // tall-screen slack: all above the column (the user: the whole column lower, the art bigger)
+            gArt += extra;
         }
         int y = artBottom + gArt;
         // Metrolist's fade bounds for an animated cover: from above the title to the artist's line
         int[] so = new int[2], vo = new int[2];
         song.getLocationOnScreen(so);
-        View tv = song.findViewById(id(a, "title")), av = song.findViewById(id(a, "artist"));
         float titleTop = y, artistBottom = y + hSong;
         if (tv != null && tv.isShown()) {
             tv.getLocationOnScreen(vo);
@@ -351,11 +351,9 @@ final class PlayerScreen {
         int pageTop = Math.max(0, pageY);
         FullArt.bounds(titleTop - pageTop, artistBottom - pageTop, decor.getHeight(), decor);
         place(song, y);
-        int songEnd = y + hSong;
-        y += hSong + gLyric + hLyric + gCtl;
+        int lyricY = y + hSong + gLyric;
+        y = lyricY + hLyric + gCtl - track;
         place(controls, y);
-        // the lyric line sits in the middle of the room between the title row and the seek bar
-        int lyricY = songEnd + (y - songEnd - hLyric) / 2;
         int ctlY = y;
         y += hCtl + gChips;
         if (chips != null && hChips > 0) place(chips, y);
@@ -377,7 +375,6 @@ final class PlayerScreen {
         int room = right - g - dp(a, 10) - (song.getLeft() + (titleView != null ? titleView.getLeft() : 0));
         maxWidth(titleView, room);
         maxWidth(av, room);
-        View bar = decor.findViewById(id(a, "time_bar"));
         if (bar != null) {
             moveTo(zone, top(bar) - oy);
             // the zone runs on under the bar, over YT's times: the "Mixing" label goes there

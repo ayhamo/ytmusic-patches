@@ -12,6 +12,7 @@ import java.io.OutputStream;
 import java.net.HttpURLConnection;
 import java.net.URL;
 import java.nio.charset.StandardCharsets;
+import java.util.Properties;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 
@@ -21,7 +22,7 @@ import java.util.concurrent.ConcurrentHashMap;
  * <ul>
  *   <li>its animated art clip, into the app's files (not the 80 MB cache), saved against the
  *   video id so the canvas finds it offline;</li>
- *   <li>its canvas (Spotify's, or a loop of the music video), the same way;</li>
+ *   <li>its canvas (a loop of the music video, or Spotify's: the listener's order), the same way;</li>
  *   <li>its video type, for automix's rules;</li>
  *   <li>when the download popup picked lossless: the addon's file (AddonDownloads.enqueue).</li>
  * </ul>
@@ -66,8 +67,8 @@ final class OfflineExtras {
                 if (title.isEmpty()) return;
                 if (ch.lossless) app.ayham.extension.music.addons.AddonDownloads.enqueue(c, videoId, title, artist,
                         type.contains("OMV") || type.contains("UGC"), ch.tier);
-                if (ch.art) Log.i(TAG, "offline extras " + videoId + ": art clip " + clip(c, videoId, title, artist));
-                if (ch.canvas) Log.i(TAG, "offline extras " + videoId + ": canvas " + canvas(c, videoId, title, artist));
+                if (ch.art) Log.i(TAG, "offline extras " + videoId + ": art clip " + clip(c, videoId, title, artist, length * 1000L));
+                if (ch.canvas) Log.i(TAG, "offline extras " + videoId + ": canvas " + canvas(c, videoId, title, artist, length * 1000L));
             } catch (Throwable t) {
                 done.remove(videoId); // asked again on the next save
                 Log.w(TAG, "offline extras failed for " + videoId, t);
@@ -115,14 +116,51 @@ final class OfflineExtras {
         return buf.toString("UTF-8");
     }
 
-    /** The song's Spotify canvas, kept in files/ayham-offline/spotify (no cap) and saved against the video id. */
-    private static String canvas(Context c, String videoId, String title, String artist) throws Exception {
+    /**
+     * The song's canvas, kept in files/ayham-offline/spotify (no cap) and saved against the video id: the
+     * music video's loop or Spotify's, the first that has one in the listener's order and switches, as online.
+     */
+    private static String canvas(Context c, String videoId, String title, String artist, long songMs) throws Exception {
         CanvasCache.init(c.getFilesDir());
-        File f = SpotifyCanvas.find(title, artist, null, 0, new File(OfflineIndex.dir(c), "spotify"), false);
-        if (f == null) return "none (no canvas)";
-        CanvasCache.put(CanvasCache.spotifyIdKey(videoId), f.getAbsolutePath());
-        OfflineIndex.note(c, videoId, OfflineIndex.CANVAS, f.getAbsolutePath());
-        return f.getName() + " (" + f.length() / 1024 + " KB)";
+        Properties p = Features.props();
+        CanvasChoices.Song ch = CanvasChoices.get(videoId);
+        Exception last = null;
+        for (String src : AnimatedCover.orderFor(p, ch)) {
+            if (CanvasSettings.APPLE.equals(src) || !CanvasSettings.on(p, src) || ch.off.contains(src)) continue;
+            boolean video = CanvasSettings.VIDEO.equals(src);
+            if (video && "0".equals(p.getProperty("canvasVideo"))) continue;
+            File f = null;
+            try {
+                f = video ? videoLoop(c, videoId, title, artist, songMs, p, ch)
+                        : SpotifyCanvas.find(title, artist, null, songMs, new File(OfflineIndex.dir(c), "spotify"), false);
+            } catch (Exception e) {
+                last = e; // the other source is still tried
+                Log.w(TAG, "offline extras " + videoId + ": " + src + " canvas failed: " + e.getMessage());
+            }
+            if (f == null) continue;
+            CanvasCache.put(video ? CanvasCache.videoIdKey(videoId) : CanvasCache.spotifyIdKey(videoId), f.getAbsolutePath());
+            OfflineIndex.note(c, videoId, OfflineIndex.CANVAS, f.getAbsolutePath());
+            return f.getName() + " (" + f.length() / 1024 + " KB)";
+        }
+        return last != null ? "download failed" : "none (no canvas)";
+    }
+
+    /** The music video's loop (never the full video), copied out of the 80 MB cache; null when the song has none. */
+    private static File videoLoop(Context c, String videoId, String title, String artist, long songMs, Properties p,
+                                  CanvasChoices.Song ch) throws Exception {
+        synchronized (VideoCanvas.class) { // the cache isn't trimmed between the cut and the copy
+            String key = CanvasCache.videoKey(videoId) + CanvasSettings.videoKeySuffix(p) + ch.keySuffix();
+            String had = CanvasSettings.fullVideo(p) ? null : CanvasCache.lookup(key);
+            if (had != null && had.isEmpty()) return null;
+            File loop = had != null ? new File(had)
+                    : VideoCanvas.clip(videoId, title, artist, songMs, c.getCacheDir(), 1080, new boolean[1], CanvasSettings.ytHeight(p), false, ch);
+            if (loop == null) return null;
+            File kept = new File(OfflineIndex.dir(c), "spotify/canvas/" + loop.getName());
+            OfflineIndex.copy(loop, kept);
+            File[] from = VideoCanvas.besides(loop), to = VideoCanvas.besides(kept);
+            for (int i = 0; i < from.length; i++) if (from[i].exists()) OfflineIndex.copy(from[i], to[i]);
+            return kept;
+        }
     }
 
     /** Forgets that a song's extras were saved this run (its download was deleted: a new one saves them again). */
@@ -131,10 +169,10 @@ final class OfflineExtras {
     }
 
     /** The Apple motion clip, kept in files/ayham-offline (no cap) and saved against the video id. */
-    private static String clip(Context c, String videoId, String title, String artist) throws Exception {
+    private static String clip(Context c, String videoId, String title, String artist, long songMs) throws Exception {
         CanvasCache.init(c.getFilesDir());
         // the shape the player shows: tall with full-screen art, else square; the other when that fails
-        String[] urls = AppleCanvas.find(title, artist, null, 0, FullArt.on());
+        String[] urls = AppleCanvas.find(title, artist, null, songMs, FullArt.on());
         if (urls == null) {
             CanvasCache.put(CanvasCache.idKey(videoId), null);
             return "none (no motion art)";

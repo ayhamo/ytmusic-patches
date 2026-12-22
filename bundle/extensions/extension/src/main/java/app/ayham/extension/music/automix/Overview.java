@@ -82,6 +82,7 @@ public final class Overview {
         if (loop != null) {
             return String.format(Locale.ROOT, "Loop mix · %d bars · %d→%d BPM · %.1f s", loop.totalBars, Math.round(loop.out.bpm), Math.round(loop.in.bpm), D);
         }
+        if (plan != null && plan.noFade) return provisional ? "No mix yet · planned once analysed" : "No mix · the next song starts when this one ends";
         if (provisional) return String.format(Locale.ROOT, "Fade for now · %.1f s · replanned once analysed", D);
         // Automix v2 names its ways: the hand-over and bridge of a pair it can't beatmatch, the drop-in, muffle and glide
         if ("crossfade".equals(plan.style)) {

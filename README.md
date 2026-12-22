@@ -56,7 +56,7 @@ Other versions are untested.
 - A live lyric line, filled word by word when the lyrics have word timings.
 - A **Best part** button that jumps to the most replayed part, or to one you set.
 - Its own layout for a phone turned sideways.
-- Artist colours, with artist images and videos from Apple Music as an option.
+- Artist images and videos from Apple Music on artist pages, as an option.
 - An equalizer with five presets, off by default.
 
 ### Add-ons and downloads

@@ -567,7 +567,7 @@ public final class Mix {
         } else {
             planned(m, p);
         }
-        String name = p.v3 ? "Automix v2" : m.v2 ? "Automix Classic" : "Automix";
+        String name = p.v3 || m.v2 ? "Automix v2" : "Automix";
         String kind = "dropin".equals(p.shape) ? " · drop-in" : "muffle".equals(p.shape) ? " · muffle" : "echo".equals(p.shape) ? " · echo out"
                 : p.glide != null ? " · glide" : "";
         m.title = p.style.equals("blend") ? name + kind : p.style.equals("filter") ? name + " · filter mix"

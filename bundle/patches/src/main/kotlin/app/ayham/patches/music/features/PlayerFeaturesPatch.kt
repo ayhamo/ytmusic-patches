@@ -277,7 +277,7 @@ val playerFeaturesPatch = patch(
                     Triple("ayham_cat_art", "Artwork and canvas", listOf(
                         Triple("ayham_canvas", "Animated covers", "The album's motion art from Apple Music plays muted over YT's art, where the album has one. Off: Apple is never asked. Also in the player's … menu."),
                         Triple("ayham_canvasSpotify", "Canvas", "A full-screen video behind the player where the song has one (its Spotify canvas, or a loop of its music video). Off: neither is looked up. Also in the player's … menu."),
-                        Triple("ayham_artistArt", "Artist colours", "The player takes the artist's colours and photo from their Apple Music page."),
+                        Triple("ayham_artistArt", "Artist colours", "With the Apple Music style player off, YT's player takes the artist's colours and photo from their Apple Music page. No effect on the Apple Music style screen."),
                     )),
                     Triple("ayham_cat_playback", "Playback", listOf(
                         Triple("ayham_eq", "Equalizer", "A preset on YT's audio output and on automix's mixes. A change applies at once."),
@@ -348,7 +348,6 @@ val playerFeaturesPatch = patch(
                         }
                         if (key == "ayham_canvas") appendChild("app.ayham.extension.music.features.ClearCanvasCachePreference") {
                             setAttribute("android:key", "ayham_clear_canvas_cache")
-                            setAttribute("android:dependency", "ayham_canvas")
                         }
                         // the download popup saves these with each downloaded song; a row empties one kind
                         if (key == "ayham_native") listOf("art", "canvas").forEach { kind ->

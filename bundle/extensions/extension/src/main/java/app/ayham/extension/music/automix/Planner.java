@@ -57,6 +57,8 @@ public final class Planner {
     public static final class Plan implements Cloneable {
         public String style;            // blend | filter | crossfade | loop
         public boolean fallback;
+        /** The phone, a fallback: Morphe's crossfade is off, so the song plays to its end and the next one starts. */
+        boolean noFade;
         /** A saved mix planned before both songs were analysed (editor.md §6): planned again once they are. */
         public boolean unanalysed;
         public String reason;
@@ -440,9 +442,9 @@ public final class Planner {
                 String u = undecoded(p, from, to);
                 if (u != null) warnings.add(u);
             }
-            // (said, not dropped in silence: a plain fade plays until both songs are analysed)
+            // (said, not dropped in silence: no mix until both songs are analysed)
             if (p.fallback && (from == null || to == null) && ov.preset != null && !ov.preset.equals("auto") && !ov.noTransition())
-                warnings.add("a song not analysed in time: a plain fade instead of the saved mix");
+                warnings.add("a song not analysed in time: the saved mix can't play");
             if (!warnings.isEmpty()) p.warnings = warnings;
             if (ov.in != null && "blend".equals(p.style)) p.windowIn = true; // placed by the user: the kick lock leaves it
             boolean both = from != null && to != null;
@@ -774,16 +776,16 @@ public final class Planner {
     static String undecoded(Plan p, Analysis a, Analysis b) {
         if (p == null || p.fallback || !(p.durationSec > 0)) return null;
         if (a != null && a.durationSec > 0 && !kept(a.durationSec, p.mixOutTrackTime - 1, p.mixOutTrackTime + p.durationSec * p.outRate + 1))
-            return "the mix-out at " + clock(p.mixOutTrackTime) + " is in the middle of a long song, which isn't kept decoded: Morphe's crossfade plays";
+            return "the mix-out at " + clock(p.mixOutTrackTime) + " is in the middle of a long song, which isn't kept decoded";
         if (b == null || !(b.durationSec > 0)) return null;
         List<double[]> spans = inSpans(p);
         double inEnd = spans.get(spans.size() - 1)[1];
         if (inEnd + 2.5 > b.durationSec)
-            return "the window ends " + String.format(Locale.US, "%.1f", Math.max(0, b.durationSec - inEnd)) + " s before the next song's end, too close to hand it over: Morphe's crossfade plays";
+            return "the window ends " + String.format(Locale.US, "%.1f", Math.max(0, b.durationSec - inEnd)) + " s before the next song's end, too close to hand it over";
         for (int k = 0; k < spans.size(); k++) {
             double[] s = spans.get(k);
             if (!kept(b.durationSec, s[0] - 1, k == spans.size() - 1 ? s[1] + 3 : s[1]))
-                return (k == 0 ? "the mix-in at " : "B's cue jump to ") + clock(s[0]) + " is in the middle of a long song, which isn't kept decoded: Morphe's crossfade plays";
+                return (k == 0 ? "the mix-in at " : "B's cue jump to ") + clock(s[0]) + " is in the middle of a long song, which isn't kept decoded";
         }
         return null;
     }

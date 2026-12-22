@@ -22,8 +22,8 @@ import app.ayham.extension.music.features.PlayerTap;
  * Automix, the YT Music Extension's (upstream web's AutoDJ) on the phone: the playing song and the
  * one the queue plays next are analysed, the mix between them is planned afresh every tick until
  * it is near (the loop mix when both have instrumental bars to loop, else the blend or filter mix of
- * the version picked in the settings), and our own decks play it. A song too short, a repeat-one,
- * or a pair the planner can only crossfade is left to Morphe's crossfade.
+ * Automix v2), and our own decks play it. A song too short, a repeat-one,
+ * or a pair the planner can only crossfade is left to Morphe's crossfade (none when it is off).
  */
 public final class Automix {
     static final String TAG = "AyhamAutomix";
@@ -69,13 +69,15 @@ public final class Automix {
         return app != null && prefs(app).getBoolean(KEY_APPLE, true);
     }
 
+    /** The engine every feature plans with: Automix v2 (Planner version 3). Best Mix reads it too. */
+    static final int ENGINE = 3;
+
     static Planner.Settings settings() {
         SharedPreferences p = prefs(app);
         Planner.Settings s = new Planner.Settings();
-        // Automix v2 (version 3) only (the user, 2026-12-22), whatever was saved. It checks keys itself, so
-        // Classic's key-clash option is off. Versions 1 and 2 stay in the planner: the spec's cases plan
-        // with them, and Best Mix scores with 2 (best-mix.md rule 6).
-        s.version = 3;
+        // Automix v2 only (the user, 2026-12-22), whatever was saved. It checks keys itself, so Classic's
+        // key-clash option is off. Versions 1 and 2 stay in the planner: the spec's cases plan with them.
+        s.version = ENGINE;
         String bars = p.getString(KEY_BARS, "auto");
         try {
             s.bars = "auto".equals(bars) ? 0 : Integer.parseInt(bars);
@@ -165,6 +167,29 @@ public final class Automix {
         if (e != null && e.running()) return 300;
         // No transition for the pair coming up (editor.md §2): no crossfade either, -1 says so
         return noTransition && enabled() ? -1 : 0;
+    }
+
+    /** What Morphe's crossfade plays when a song ends by itself, in seconds; 0 when it is off (its default). */
+    private static double morpheFadeSec() {
+        if (app == null) return 0;
+        SharedPreferences p = prefs(app);
+        if (!p.getBoolean("morphe_music_crossfade_enabled", false) || !p.getBoolean("morphe_music_crossfade_on_auto_advance", true)) return 0;
+        return fadeSec(p.getString("morphe_music_crossfade_duration", null));
+    }
+
+    /** Morphe's saved length, "MILLISECONDS_3000" (its default), in seconds. */
+    static double fadeSec(String saved) {
+        String digits = saved == null ? "" : saved.replaceAll("\\D", "");
+        return digits.isEmpty() ? 3 : Integer.parseInt(digits) / 1000.0;
+    }
+
+    /** A fallback is played by Morphe, not by our decks: the plan shows Morphe's length, not the planner's 12 s. */
+    static void morphesFade(Planner.Plan p, double dur, double fadeSec) {
+        if (!p.fallback || p.handoff || p.bridge) return;
+        p.noFade = !(fadeSec > 0);
+        if (p.noFade || !(dur > fadeSec)) return;
+        p.durationSec = fadeSec;
+        p.mixOutTrackTime = dur - fadeSec;
     }
 
     /** The playing song's pair is set to No transition: A plays to its end, then B from its start. */
@@ -834,6 +859,7 @@ public final class Automix {
         Planner.Plan curator = s.version == 3 && "blend".equals(usual.style) && usual.shape == null && !loopPending && !(lp != null && choice.loop)
                 ? Planner.plan(s, id, next, from, to, dur, pos, pos + EARLIEST_LEAD, sung, pick, sOut, sIn, true) : null;
         Planner.Plan p = curator != null && curator.curator ? curator : usual;
+        morphesFade(p, dur, morpheFadeSec());
         boolean loop = lp != null && choice.loop && lp.out.loopStart > pos + EARLIEST_LEAD;
         amx.choice = lp != null ? choiceWhy(choice, loop, lp.out.loopStart) : null;
         double takeover = loop ? lp.out.loopStart : p.mixOutTrackTime - Mix.HAND_LEAD * Mix.leadRate(p) - (p.style.equals("blend") ? p.rampSongSec : 0);
@@ -1394,7 +1420,7 @@ public final class Automix {
                     o.waiting = "Analysing " + names[k] + ": " + pr[0];
                     o.waitDone = (Float) pr[1];
                 } else if (out != null && "tooLong".equals(out[0])) {
-                    o.waiting = (k == 0 ? "This song" : "The next song") + " is over 15 minutes: not analysed, a plain crossfade";
+                    o.waiting = (k == 0 ? "This song" : "The next song") + " is over 15 minutes: not analysed, so no mix";
                     o.waitNoBar = true;
                 } else if (out != null) {
                     o.waiting = "Analysis of " + names[k] + " failed: " + out[1];
@@ -1463,6 +1489,8 @@ public final class Automix {
         // a fade planned because the analysis isn't there yet, with time left for it: only for now
         o.provisional = !live && loop == null && plan.fallback && o.waiting != null && !o.waitNoBar && o.waitingFor != null
                 && (Double.isNaN(o.left) || o.left > TAIL_LEAD);
+        // Morphe's crossfade is off and no mix of ours: no fade to draw
+        if (!live && loop == null && plan.noFade) o.why = o.describe();
         o.previewAt = Overview.previewAt(plan, loop);
         o.previewLateAt = Overview.previewLateAt(plan, loop, TAIL_LEAD);
         if (loopKey.startsWith(o.pairKey + "|")) {
@@ -1561,6 +1589,7 @@ public final class Automix {
         String no = noLoop != null ? " · no loop: " + noLoop : "";
         if (p.handoff) return "hand-over " + when + " · " + String.format(Locale.ROOT, "%.1f s", p.durationSec) + why + no;
         if (p.bridge) return "beatless bridge " + when + " · " + String.format(Locale.ROOT, "%.1f s", p.durationSec) + why + no;
+        if (p.noFade) return "no mix: plays to its end, then the next song" + why + no;
         if ("crossfade".equals(p.style)) return "crossfading " + when + " · " + String.format(Locale.ROOT, "%.0f s", p.durationSec) + why + no;
         if ("filter".equals(p.style)) return "filter mix " + when + " · " + length + why + no;
         String stretch = Math.abs(p.rate - 1) < 0.0005 ? "same tempo" : String.format(Locale.ROOT, "next at %.3f×", p.rate);

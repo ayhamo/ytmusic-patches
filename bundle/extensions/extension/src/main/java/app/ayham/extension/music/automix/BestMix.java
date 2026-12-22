@@ -340,19 +340,20 @@ public final class BestMix {
         if (p == null) return FAILED;
         if (p.fallback || p.handoff) return HANDOFF;
         if (p.bridge) return BRIDGE;
-        if ("crossfade".equals(p.style)) return FADE;
-        if ("blend".equals(p.style) || "filter".equals(p.style)) return p.warnings != null && !p.warnings.isEmpty() ? WARNED : CLEAN;
+        // v2's mixes for pairs it can't beatmatch: not on the beat, whatever their style says
+        if ("crossfade".equals(p.style) || "filter".equals(p.style) || "echo".equals(p.shape)) return FADE;
+        if ("blend".equals(p.style)) return p.warnings != null && !p.warnings.isEmpty() ? WARNED : CLEAN;
         return HANDOFF;
     }
 
     /**
-     * Rule 6's settings, the bench's (spotify-benchmark.md rule 5): Auto and Classic, not
-     * key-aware (the bench's engine; the app itself plays Automix v2 only), not the user's, and
-     * without the mixes heard lately, so a queue scores the same on every press.
+     * Rule 6's settings: Auto on Automix v2, the engine the mixes play on (Classic until 2026-12-22,
+     * which beat-matches pairs v2 refuses), not the user's blend length, and without the mixes heard
+     * lately, so a queue scores the same on every press.
      */
     static Planner.Settings planSettings() {
         Planner.Settings s = new Planner.Settings();
-        s.version = 2;
+        s.version = Automix.ENGINE;
         s.noHistory = true;
         return s;
     }

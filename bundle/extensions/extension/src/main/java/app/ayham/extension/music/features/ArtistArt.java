@@ -66,7 +66,8 @@ final class ArtistArt {
     }
 
     static boolean on() {
-        return "1".equals(Features.props().getProperty("artistArt"));
+        // the Apple Music style screen's own backdrop covers it: nothing is fetched for it there
+        return "1".equals(Features.props().getProperty("artistArt")) && !PlayerScreen.on();
     }
 
     static void tick(Activity a, View decor, ViewGroup page, boolean expanded) {

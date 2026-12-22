@@ -335,12 +335,15 @@ public final class OfflineIndex {
         props.remove(kind + "." + id);
         CanvasCache.init(c.getFilesDir());
         CanvasCache.remove(kind.equals(ART) ? CanvasCache.idKey(id) : CanvasCache.spotifyIdKey(id));
+        if (kind.equals(CANVAS)) CanvasCache.remove(CanvasCache.videoIdKey(id));
         File f = new File(v);
         // a clip shared by two songs of one album stays while another uses it
         if (!f.exists() || usedElsewhere(kind, v)) return 0;
         long freed = f.length();
         //noinspection ResultOfMethodCallIgnored
         f.delete();
+        for (File side : VideoCanvas.besides(f)) //noinspection ResultOfMethodCallIgnored
+            side.delete();
         return freed;
     }
 

@@ -332,8 +332,11 @@ final class PlayerScreen {
             float k = Math.max(0f, 1f + extra / (float) (gArt + gLyric + gCtl + gChips + gEnd));
             gArt *= k; gLyric *= k; gCtl *= k; gChips *= k; gEnd *= k;
         } else {
-            // tall-screen slack: all above the column (the user: the whole column lower, the art bigger)
-            gArt += extra;
+            // tall-screen slack: up to 28dp under the transport, which lifts it and all above it off the chips
+            // (the user, 2026-12-22), the rest above the column
+            int lift = Math.min(extra, dp(a, 28));
+            gChips += lift;
+            gArt += extra - lift;
         }
         int y = artBottom + gArt;
         // Metrolist's fade bounds for an animated cover: from above the title to the artist's line

@@ -376,13 +376,13 @@ val playerFeaturesPatch = patch(
                     appendChild("SwitchPreference") {
                         setAttribute("android:key", "ayham_automix_enabled")
                         setAttribute("android:title", "Automix")
-                        setAttribute("android:summary", "upstream's automix: the playing and the next song are analysed on your device (tempo, downbeats, intro, outro, where it is sung). When a song ends on its own it loops an instrumental bar into the next song, or blends on a phrase with the next song matched to its tempo, or uses a filter mix, or leaves a pair it can't beatmatch to Morphe's crossfade.")
+                        setAttribute("android:summary", "upstream's automix: the playing and the next song are analysed on your device (tempo, downbeats, intro, outro, where it is sung). When a song ends on its own it loops an instrumental bar into the next song, or blends on a phrase with the tempos matched. A pair it can't beatmatch gets a filter mix, an echo out or a plain hand-over.")
                         setAttribute("android:defaultValue", "true")
                     }
                     appendChild("$AUTOMIX.AutomixVersionPreference") {
                         setAttribute("android:key", "ayham_automix_version")
                         setAttribute("android:title", "Automix version")
-                        setAttribute("android:summary", "%s. Classic: upstream's automix with the phone's ideas: a blend point where the two songs don't sing over each other, a quick bass swap at the middle, the old song's highs fading while the new one opens up, blends that end where the music ends, the next song never more than a quarter in. Automix v2 (test): Classic with v2's rules: up to 4%% apart one song is sped up, 4-8%% both glide to meet; further apart, or with clashing bass styles, a beatless bridge or a straight hand-over; a blend both songs would sing over becomes a drop-in or a muffle, and keys are always checked.")
+                        setAttribute("android:summary", "%s. Classic: upstream's automix with the phone's ideas: a blend point where the two songs don't sing over each other, a quick bass swap at the middle, the next song never more than a quarter in. Automix v2: up to 4%% apart in tempo one song is sped up, up to 12%% both glide to meet. Further apart, or with clashing keys or bass, it uses a beatless bridge, a filter mix, an echo out or a straight hand-over. Keys are always checked.")
                         setAttribute("android:defaultValue", "2")
                         setAttribute("android:dependency", "ayham_automix_enabled")
                     }

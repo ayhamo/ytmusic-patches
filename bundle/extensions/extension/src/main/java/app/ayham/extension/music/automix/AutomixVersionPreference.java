@@ -6,8 +6,8 @@ import android.preference.Preference;
 import android.util.AttributeSet;
 
 /**
- * The settings' Automix lists, as in the extension's popup. "Automix version" (Classic / Automix v2
- * (test); Original is retired and a saved 1 shows as Classic): the key-clash toggle is Classic's own,
+ * The settings' Automix lists, as in the extension's popup. "Automix version" (Classic / Automix v2;
+ * Original is retired and a saved 1 shows as Classic): the key-clash toggle is Classic's own,
  * so it is greyed out (its setting kept) under Automix v2, which always checks keys. "Blend length"
  * (Auto / Up to N bars). The entries are set here, by key.
  */
@@ -55,11 +55,11 @@ public class AutomixVersionPreference extends ListPreference {
             setEntries(new CharSequence[]{"Clips (the song's best part, looped)", "Full video (the whole music video, muted)"});
             setEntryValues(new CharSequence[]{"clips", "full"});
         } else if (Automix.KEY_BARS.equals(key)) {
-            setEntries(new CharSequence[]{"Auto (picks per song, like upstream phone)", "Up to 4 bars", "Up to 8 bars",
-                    "Up to 16 bars (upstream web default)", "Up to 32 bars"});
+            setEntries(new CharSequence[]{"Auto (picks per song)", "Up to 4 bars", "Up to 8 bars",
+                    "Up to 16 bars", "Up to 32 bars"});
             setEntryValues(new CharSequence[]{"auto", "4", "8", "16", "32"});
         } else {
-            setEntries(new CharSequence[]{"Classic", "Automix v2 (test)"});
+            setEntries(new CharSequence[]{"Classic", "Automix v2"});
             setEntryValues(new CharSequence[]{"2", "3"});
         }
     }

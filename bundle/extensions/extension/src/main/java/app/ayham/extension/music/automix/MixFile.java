@@ -337,8 +337,9 @@ public final class MixFile {
                 {"mix-out", pos(a.out), pos(b.out)},
                 {"mix-in", pos(a.in), pos(b.in)},
                 {"lock", a.lock ? "on" : "off", b.lock ? "on" : "off"},
-                // B's cue jumps (mix-file.md rule 2)
-                {"B cues", MixOverride.cueText(a.cuesIn), MixOverride.cueText(b.cuesIn)}};
+                // each song's cue jumps (mix-file.md rule 2)
+                {"A cues", MixOverride.cueText(a.cuesOut, "A"), MixOverride.cueText(b.cuesOut, "A")},
+                {"B cues", MixOverride.cueText(a.cuesIn, "B"), MixOverride.cueText(b.cuesIn, "B")}};
         List<String> out = new ArrayList<>();
         for (int i = 0; i < rows.length; i++) {
             String[] r = rows[i];

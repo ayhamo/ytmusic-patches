@@ -49,7 +49,7 @@ internal object MusicActivityOnCreateFingerprint : Fingerprint(
 
 /**
  * The player and everything around it: the Apple Music style screen (fullscreen and animated covers, canvas,
- * artist colours and pages, lyric line, best part, stats), automix with its transition editor and mix
+ * artist pages, lyric line, best part, stats), automix with its transition editor and mix
  * files, lossless addons (with Dolby Atmos), the equalizer, and the "Fork settings" screen in Morphe's settings.
  * Everything that touches Morphe's own classes runs in finalize, which comes after every
  * patch's execute, so Morphe's extension classes and its ExoPlayer bridge are already there.
@@ -57,7 +57,7 @@ internal object MusicActivityOnCreateFingerprint : Fingerprint(
  */
 val playerFeaturesPatch = patch(
     name = "Apple Music style player and Automix v2",
-    description = "upstream's now-playing screen (fullscreen and animated covers, canvas, artist colours, lyric line, best part, stats), automix with a transition editor and mix files, lossless addons with Dolby Atmos, and an equalizer. Settings: Morphe settings > Fork settings.",
+    description = "upstream's now-playing screen (fullscreen and animated covers, canvas, lyric line, best part, stats), automix with a transition editor and mix files, lossless addons with Dolby Atmos, and an equalizer. Settings: Morphe settings > Fork settings.",
     default = true,
 ) {
     compatibleWith(COMPATIBILITY_YOUTUBE_MUSIC)
@@ -277,7 +277,6 @@ val playerFeaturesPatch = patch(
                     Triple("ayham_cat_art", "Artwork and canvas", listOf(
                         Triple("ayham_canvas", "Animated covers", "The album's motion art from Apple Music plays muted over YT's art, where the album has one. Off: Apple is never asked. Also in the player's … menu."),
                         Triple("ayham_canvasSpotify", "Canvas", "A full-screen video behind the player where the song has one (its Spotify canvas, or a loop of its music video). Off: neither is looked up. Also in the player's … menu."),
-                        Triple("ayham_artistArt", "Artist colours", "With the Apple Music style player off, YT's player takes the artist's colours and photo from their Apple Music page. No effect on the Apple Music style screen."),
                     )),
                     Triple("ayham_cat_playback", "Playback", listOf(
                         Triple("ayham_eq", "Equalizer", "A preset on YT's audio output and on automix's mixes. A change applies at once."),
@@ -327,7 +326,7 @@ val playerFeaturesPatch = patch(
                             }
                         }
                         // canvas.md §13 rule 8: Apple's artist image and video on YT's artist pages, off by default
-                        if (key == "ayham_artistArt") {
+                        if (key == "ayham_canvasSpotify") {
                             appendChild("SwitchPreference") {
                                 setAttribute("android:key", "ayham_artist_images")
                                 setAttribute("android:title", "Artist images")

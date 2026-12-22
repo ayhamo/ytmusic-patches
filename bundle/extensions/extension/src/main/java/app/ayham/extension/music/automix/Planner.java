@@ -90,9 +90,14 @@ public final class Planner {
         public double inDelaySec;
         /**
          * B's cue jumps inside the mix (mix-file.md rule 2, plan.schema.json cuesIn): {mix second, B's
-         * song second, loop length?}, the last without a loop; only on a plain blend; null: B plays straight on.
+         * song second, loop length?}, the last without a loop; only on a plain blend or crossfade; null: B plays straight on.
          */
         public double[][] cuesIn;
+        /**
+         * A's cue jumps (plan.schema.json cuesOut): {mix second, A's song second, loop length?}, the first
+         * from 0 s on, the last may loop to the mix's end. From the first on they replace the Looping lane.
+         */
+        public double[][] cuesOut;
         /** What Automix v2's own blend took from the editor's tools (versions.md "Auto's tools", plan.schema.json tools), or null. */
         public Tools tools;
         public double rate = 1, outRate = 1;
@@ -135,7 +140,8 @@ public final class Planner {
             if (!style.equals("crossfade")) b.append(String.format(Locale.US, ", %d bars at %.1f BPM", bars, bpm));
             b.append(String.format(Locale.US, ", next song from %.2f s at x%.3f", mixInTrackTime, rate));
             if (inDelaySec > 0) b.append(String.format(Locale.US, ", %.2f s into the mix", inDelaySec));
-            if (cuesIn != null) b.append(", B's cue jumps ").append(MixOverride.cueText(cuesIn));
+            if (cuesIn != null) b.append(", B's cue jumps ").append(MixOverride.cueText(cuesIn, "B"));
+            if (cuesOut != null) b.append(", A's cue jumps ").append(MixOverride.cueText(cuesOut, "A"));
             if (!Double.isNaN(speedOut)) b.append(String.format(Locale.US, ", playlist speeds x%.5f / x%.5f", speedOut, speedIn));
             else if (outRate > 1.0001) b.append(String.format(Locale.US, ", playing song up to x%.4f over %d beats", outRate, rampBeats));
             if (shape != null) b.append(", ").append(shape);
@@ -437,8 +443,8 @@ public final class Planner {
                 && Double.isNaN(pinnedSec(pinned, from)) && (p.handoff || p.bridge || p.fallback))
             warnings.add(ov.bars + " bars not used: " + (p.reason != null ? p.reason : "a plain fade here") + " (no tempo for this song)");
         if (ov != null && !ov.loop()) {
-            // (a mix file's cue jumps alone move B too: audit B3-02)
-            if (ov.out != null || ov.in != null || (p.cuesIn != null && p.cuesIn.length > 0)) {
+            // (a mix file's cue jumps alone move a song too: audit B3-02)
+            if (ov.out != null || ov.in != null || (p.cuesIn != null && p.cuesIn.length > 0) || p.cuesOut != null) {
                 String u = undecoded(p, from, to);
                 if (u != null) warnings.add(u);
             }
@@ -482,9 +488,9 @@ public final class Planner {
         // editor picked but a length
         boolean own = s.version == 3 && from != null && to != null && (ov == null || (!ov.forced() && ov.family == null
                 && (ov.preset == null || "auto".equals(ov.preset)) && (ov.beatMatch == null || "auto".equals(ov.beatMatch))
-                && (ov.cuesIn == null || ov.cuesIn.length == 0) && !(ov.in != null && ov.in.delaySec > 0)));
+                && (ov.cuesIn == null || ov.cuesIn.length == 0) && (ov.cuesOut == null || ov.cuesOut.length == 0) && !(ov.in != null && ov.in.delaySec > 0)));
         if (own && p.v2 && "blend".equals(p.style) && p.shape == null && !p.fallback && !p.handoff && !p.bridge && !p.unanalysed
-                && p.preset == null && p.cuesIn == null && !(p.inDelaySec > 0) && p.curves != null) {
+                && p.preset == null && p.cuesIn == null && p.cuesOut == null && !(p.inDelaySec > 0) && p.curves != null) {
             Analysis f = from.copy();
             f.durationSec = durationSec;
             Analysis cur = asOutgoing(f);
@@ -505,13 +511,134 @@ public final class Planner {
         public final List<String> moves = new ArrayList<>(), why = new ArrayList<>();
         public String lanes, fx, looping;
         public boolean cue;
+        /** The build-up into B's drop (rule 10): alone, no other tool with it. */
+        public boolean build;
     }
 
     /** What autoTools picked: each {value, why} or null; the cue {t, s} and its why. */
     static final class Picks {
+        Build build;
         String[] lane, fx, looping;
         double[] cue;
         String cueWhy;
+    }
+
+    // Rule 10, the build-up into the next song's drop (the user, 2026-12-22; automix.js buildUp): the
+    // playing song's last beat rolls (1 beat, then a half, then a quarter, chopped), thinning out, while
+    // the next song builds under it; the cut is on the drop. Strict on purpose: a wrong one is worse than none.
+    static final double BUILD_MAX_IN_SEC = 60, BUILD_AFTER = 0.9, BUILD_BEFORE = 0.1, BUILD_A_FULL = 0.7;
+    static final double BUILD_HP_HZ = 400, BUILD_UNDER = 0.75, BUILD_BACK = 0.45, BUILD_A_LAST = 0.6;
+
+    /** What buildUp found: B's mix-in, A's cues, the beat and the roll's start in mix seconds. */
+    static final class Build {
+        double mixIn, clash, dropSec, beat, rollAt;
+        double[][] cues;
+        Trim trim;
+        String why;
+    }
+
+    /**
+     * The next song's first drop with [span] s of it before: a downbeat its level steps up on, with a
+     * beat after; {second, step} or null (automix.js dropOf).
+     */
+    static double[] dropOf(Analysis next, Grid tg, double span, double uB) {
+        double bar = tg.barSec, last = Math.min(next.durationSec / 4, BUILD_MAX_IN_SEC) + span;
+        double[] best = null;
+        for (double d = tg.downbeatSec; d <= last + 1e-6 && d + 4 * bar < next.durationSec; d += bar) {
+            if (d - span < -1e-6) continue;
+            if (best != null && d > best[0] + 1.5 * bar) break;   // (the step is spread over two bars at most: its strongest one)
+            double after = ampMean(next, d, d + 4 * bar), step = after / Math.max(1e-9, ampMean(next, d - 2 * bar, d));
+            // (a level that isn't known is NaN: no drop)
+            if (!(step >= TOOL_DROP) || !(after >= BUILD_AFTER * uB) || !(ampMean(next, d - span, d) >= BUILD_BEFORE * uB)) continue;
+            if (!(bassMean(next, d, d + 2 * bar) >= 0.5)) continue;
+            if (best == null || step > best[1]) best = new double[]{d, step};
+        }
+        return best;
+    }
+
+    static Build buildUp(Plan p, Analysis cur, Analysis next, Sung sung, boolean history) {
+        Grid g = gridOf(cur), tg = gridOf(next);
+        if (g == null || tg == null) return null;
+        int bars = p.bars;
+        double D = p.durationSec;
+        if (p.glide != null || bars < 4 || bars % 2 != 0 || !(cur.gridConfidence >= TOOL_CUE_GRID) || !(next.gridConfidence >= TOOL_CUE_GRID)) return null;
+        // (never twice within three mixes: a trick heard often is no trick)
+        if (p.harmonic != null && p.harmonic.severeClash || history && heardLately("build")) return null;
+        double uA = usualLevel(cur), uB = usualLevel(next);
+        if (!(uA > 0 && uB > 0)) return null;
+        double inSpan = D * (p.rate > 0 ? p.rate : 1), o = p.mixOutTrackTime, beat = g.beatSec, span = bars * g.barSec;
+        double[] drop = dropOf(next, tg, inSpan, uB);
+        if (drop == null) return null;
+        double mixIn = drop[0] - inSpan;
+        // (the phone keeps a long song decoded at its head and tail only, with room to hand B over: undecoded's rule)
+        if (!kept(next.durationSec, mixIn - 1, drop[0] + 3)) return null;
+        double[][] sOut = sung != null ? sung.out : null, sIn = sung != null ? sung.in : null;
+        if (voiceRisk(next, mixIn, drop[0], sIn) >= TOOL_B_SUNG) return null;
+        // the roll: half the window, or when the playing song is mid-line there, a bar later or earlier (2 bars at
+        // least). The beat just heard rolls, and the song is never cut inside a line (its voice unknown: no build-up)
+        int roll = 0;
+        for (int n : new int[]{bars / 2, bars / 2 - 1, bars / 2 + 1}) {
+            if (n < 2 || n >= bars) continue;
+            double at = o + (bars - n) * g.barSec;
+            if (ampMean(cur, o, at) >= BUILD_A_FULL * uA && ampMean(cur, at - beat, at) >= BUILD_A_LAST * uA
+                    && unsung(voiceRisk(cur, at + 0.05, at + 0.05 + beat, sOut))) {
+                roll = n;
+                break;
+            }
+        }
+        if (roll == 0) return null;
+        double from = o + (bars - roll) * g.barSec - beat;
+        double clash = or0(vocalOverlap(cur, next, o, span, mixIn, inSpan / span, sung != null ? sung : new Sung()));
+        if (clash > V2_CLASH_MAX) return null;
+        double b = D / (bars * 4), t0 = (bars - roll) * 4 * b;
+        int n = roll * 4;
+        Build u = new Build();
+        u.mixIn = mixIn;
+        u.clash = clash;
+        u.dropSec = drop[0];
+        u.beat = b;
+        u.rollAt = t0;
+        u.cues = new double[][]{{r3(t0), r3(from), r3(beat)}, {r3(t0 + n / 2.0 * b), r3(from), r3(beat / 2)}, {r3(t0 + n * 0.75 * b), r3(from), r3(beat / 4)}};
+        u.trim = loudnessTrim(cur, o, span, next, mixIn, inSpan);
+        u.why = String.format(Locale.US, "the next song drops at %.1f s (x%.2f): a %d-bar roll into it", drop[0], drop[1], roll);
+        return u;
+    }
+
+    /**
+     * The build-up's curves (automix.js buildCurves): A full, thinning out as it rolls, each repeat
+     * chopped over its last bar, cut on the drop; B under it without its bass, back a step over the
+     * last bar, whole on the drop; an echo of the last chop rings over it.
+     */
+    static Curves buildCurves(double D, Build u) {
+        double b = u.beat;
+        List<double[]> g = new ArrayList<>();
+        g.add(new double[]{0, 1});
+        // (each repeat its own chop, its length in the mix's seconds: the cues' are the song's own, longer where A is sped up)
+        for (double t = D - 4 * b; t < D - 1e-3; ) {
+            int k = -1;
+            for (double[] c : u.cues) if (c[0] <= t + 2e-3) k++;
+            double len = b / Math.pow(2, k), on = t + 0.7 * len;
+            g.add(new double[]{t, 1});
+            g.add(new double[]{on, 1});
+            g.add(new double[]{on + 0.012, 0});
+            t += len;
+            if (t < D - 1e-3) g.add(new double[]{t - 0.012, 0});
+        }
+        g.add(new double[]{D, 0});
+        Curves c = new Curves();
+        c.durationSec = r4(D);
+        c.out.put("gain", rounded(g.toArray(new double[0][])));
+        c.out.put("highpassHz", rounded(new double[][]{{0, 20}, {u.rollAt, 20}, {D, BUILD_HP_HZ}}));
+        c.out.put("echoSend", rounded(new double[][]{{0, 0}, {D - 2 * b, 0}, {D, 0.5}}));
+        c.in.put("gain", rounded(new double[][]{{0, 0}, {2 * b, BUILD_UNDER}, {D - 4 * b, BUILD_UNDER}, {D - 2 * b, BUILD_BACK}, {D - 0.02, BUILD_BACK}, {D, 1}}));
+        c.in.put("bassDb", rounded(new double[][]{{0, MixOverride.BASS_KILL_DB}, {D - 0.02, MixOverride.BASS_KILL_DB}, {D, 0}}));
+        c.fxTime = MixOverride.fxTime(0.5, 0, b);
+        return c;
+    }
+
+    private static double[][] rounded(double[][] c) {
+        for (double[] q : c) q[0] = r4(q[0]);
+        return c;
     }
 
     private static boolean unsung(double r) {
@@ -526,10 +653,16 @@ public final class Planner {
         return String.format(Locale.US, "%.2f", v);
     }
 
-    /** Rules 3-6 for a plain v2 blend; null when nothing fits or the grids are missing. */
+    /** The build-up (rule 10) alone, else rules 3-6 for a plain v2 blend; null when nothing fits or the grids are missing. */
     static Picks autoTools(Plan p, Analysis cur, Analysis next, Sung sung, boolean history) {
         Grid g = gridOf(cur), tg = gridOf(next);
         if (g == null || tg == null || !(p.bars > 0) || !(p.durationSec > 0)) return null;
+        Build build = buildUp(p, cur, next, sung, history);
+        if (build != null) {
+            Picks only = new Picks();
+            only.build = build;
+            return only;
+        }
         int bars = p.bars;
         double outSpan = bars * g.barSec;
         double inPerOut = p.glide != null && p.glide.q > 0 ? 1 / p.glide.q : (p.rate > 0 ? p.rate : 1) / (p.outRate > 0 ? p.outRate : 1);
@@ -652,6 +785,26 @@ public final class Planner {
     static void applyTools(Plan p, Picks t) {
         Tools tools = new Tools();
         double D = p.durationSec;
+        if (t.build != null) {
+            Build u = t.build;
+            Curves c = buildCurves(D, u);
+            // (the blend's tempo stays)
+            if (p.curves != null && p.curves.out.containsKey("rate")) c.out.put("rate", p.curves.out.get("rate"));
+            if (p.curves != null && p.curves.in.containsKey("rate")) c.in.put("rate", p.curves.in.get("rate"));
+            p.mixInTrackTime = u.mixIn;
+            p.cuesOut = u.cues;
+            p.trim = u.trim;
+            p.clash = u.clash;
+            p.curves = c;
+            p.preset = "custom";
+            tools.moves.add("build");
+            tools.moves.add("echoTail");
+            tools.why.add(u.why);
+            tools.why.add("an echo over the drop");
+            tools.build = true;
+            p.tools = tools;
+            return;
+        }
         // the tail repeats on the mix's beat at its end, where it rings over B (a glide's last step: B's own tempo)
         GlideSteps G = p.glide != null && p.glide.q > 0 ? glideSteps(p.glide.q, p.glide.beats, p.glide.beatOutSec) : null;
         double endBeat = G != null ? G.dur[G.dur.length - 1] : p.barSec > 0 ? p.barSec / 4 : p.beatSec;
@@ -722,15 +875,32 @@ public final class Planner {
     }
 
     /**
-     * B's cue jumps (mix-file.md rule 2, automix.js plan, 2026-12-14): a plain blend on the incoming
-     * deck plays them (no fallback, hand-over, bridge, shape or glide, not a crossfade); elsewhere B
-     * plays straight on, said. Cues at or before B's late entry, or within 50 ms of the mix's end, are
-     * left out, said; the last one kept never loops.
+     * Each song's cue jumps (mix-file.md rule 2, automix.js plan, 2026-12-14, A's and a crossfade's
+     * 2026-12-22): a plain blend or crossfade plays them on its deck (no fallback, hand-over, bridge,
+     * shape or glide); elsewhere the song plays straight on, said. Cues within 50 ms of the mix's end,
+     * and B's at or before its late entry, are left out, said; B's last one kept never loops.
      */
     static void cueJumps(Plan p, MixOverride ov) {
-        double[][] cues = ov != null && !ov.loop() ? ov.cuesIn : null;
+        if (ov == null || ov.loop()) return;
+        boolean plain = !(p.fallback || p.handoff || p.bridge || p.shape != null || p.glide != null)
+                && ("blend".equals(p.style) || "crossfade".equals(p.style));
+        cuesOfB(p, ov.cuesIn, plain);
+        double[][] cues = ov.cuesOut;
         if (cues == null || cues.length == 0) return;
-        if (p.fallback || p.handoff || p.bridge || p.shape != null || p.glide != null || !"blend".equals(p.style)) {
+        if (!plain) {
+            note(p, "A's cue jumps aren't played in this kind of mix: A plays straight on");
+            return;
+        }
+        List<double[]> out = new ArrayList<>();
+        for (double[] q : cues) if (q[0] < p.durationSec - 0.05) out.add(q);
+        if (out.size() < cues.length)
+            note(p, (cues.length - out.size()) + " of A's cue jumps lie outside the mix (" + String.format(Locale.US, "%.1f", p.durationSec) + " s): left out");
+        if (!out.isEmpty()) p.cuesOut = out.toArray(new double[0][]);
+    }
+
+    private static void cuesOfB(Plan p, double[][] cues, boolean plain) {
+        if (cues == null || cues.length == 0) return;
+        if (!plain) {
             note(p, "B's cue jumps aren't played in this kind of mix: B plays straight on");
             return;
         }
@@ -775,8 +945,17 @@ public final class Planner {
      */
     static String undecoded(Plan p, Analysis a, Analysis b) {
         if (p == null || p.fallback || !(p.durationSec > 0)) return null;
-        if (a != null && a.durationSec > 0 && !kept(a.durationSec, p.mixOutTrackTime - 1, p.mixOutTrackTime + p.durationSec * p.outRate + 1))
-            return "the mix-out at " + clock(p.mixOutTrackTime) + " is in the middle of a long song, which isn't kept decoded";
+        if (a != null && a.durationSec > 0) {
+            double rate = p.outRate > 0 ? p.outRate : 1, D = p.durationSec;
+            double[][] c = p.cuesOut;
+            if (!kept(a.durationSec, p.mixOutTrackTime - 1, p.mixOutTrackTime + (c != null ? c[0][0] : D) * rate + 1))
+                return "the mix-out at " + clock(p.mixOutTrackTime) + " is in the middle of a long song, which isn't kept decoded";
+            for (int k = 0; c != null && k < c.length; k++) {
+                double run = ((k + 1 < c.length ? c[k + 1][0] : D) - c[k][0]) * rate;
+                if (!kept(a.durationSec, c[k][1] - 1, c[k][1] + (c[k].length > 2 ? Math.min(c[k][2], run) : run) + 1))
+                    return "A's cue jump to " + clock(c[k][1]) + " is in the middle of a long song, which isn't kept decoded";
+            }
+        }
         if (b == null || !(b.durationSec > 0)) return null;
         List<double[]> spans = inSpans(p);
         double inEnd = spans.get(spans.size() - 1)[1];
@@ -2077,6 +2256,12 @@ public final class Planner {
     static synchronized boolean avoidedTool(String t) {
         int n = recentTools.size();
         return n >= 2 && recentTools.get(n - 1).contains(t) && recentTools.get(n - 2).contains(t);
+    }
+
+    /** Heard on either of the last two mixes (rule 10: no build-up twice within three). */
+    static synchronized boolean heardLately(String t) {
+        int n = recentTools.size();
+        return heardLast(t) || n > 1 && recentTools.get(n - 2).contains(t);
     }
 
     static synchronized boolean heardLast(String t) {

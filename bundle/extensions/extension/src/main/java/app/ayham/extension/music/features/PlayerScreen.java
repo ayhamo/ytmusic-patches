@@ -2430,10 +2430,6 @@ final class PlayerScreen {
         loop(a);
     }
 
-    /** ArtistArt's Apple palette. upstream keeps every text and icon white, so nothing takes it now. */
-    static void accent(int background, int accent) {
-    }
-
     private static void loop(Activity a) {
         FrameLayout mine = overlay;
         main.postDelayed(() -> {

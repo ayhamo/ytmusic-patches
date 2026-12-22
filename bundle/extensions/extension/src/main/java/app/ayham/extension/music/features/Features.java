@@ -28,8 +28,6 @@ import java.util.Properties;
  * <pre>
  * seekMs=30000           item 3: seek the incoming crossfade player here
  * speed=1.06             item 3: incoming player speed for 8 s, then back to 1.0
- * directSpike=1          phase 4: the Direct-mode spike
- * batchB=1               the native check (batchBVideo=VIDEOID: on that song)
  * </pre>
  * Any settings switch can be overridden there too ({@code stats=0}, {@code canvasVideo=0}, ...).
  */
@@ -87,7 +85,7 @@ public final class Features {
     }
 
     /** The feature switches in Morphe's settings ("Fork settings"), all on by default but the equalizer. */
-    static final String[] SWITCHES = {"ui", "fullArt", "artistArt", "canvas", "canvasSpotify", "stats", "native", "eq"};
+    static final String[] SWITCHES = {"ui", "fullArt", "canvas", "canvasSpotify", "stats", "native", "eq"};
 
     /**
      * The features' configuration: the settings switches (Morphe's settings screen, "Fork
@@ -191,13 +189,6 @@ public final class Features {
                 EqPresets.register(appContext);
                 watchLifecycle(activity.getApplication());
                 OfflineIndex.start(appContext); // downloads: old lyrics handed to Morphe, removed songs' files, unfinished ones
-                // Phase 4 debug: the Direct-mode spike, only with directSpike=1 in spike.properties
-                if ("1".equals(readProps().getProperty("directSpike"))) {
-                    app.ayham.extension.music.addons.DirectSpike.register(appContext);
-                }
-                if ("1".equals(readProps().getProperty("batchB"))) {
-                    NativeCheck.start(appContext, readProps().getProperty("batchBVideo"));
-                }
             }
             MusicVideoType.noVideoDefault(appContext); // once per account, the resumes check again
             app.ayham.extension.music.automix.Automix.onActivityCreate(activity);
@@ -439,7 +430,6 @@ public final class Features {
             public void onActivityDestroyed(Activity a) {
                 try {
                     AnimatedCover.forget(a);
-                    ArtistArt.forget(a);
                     ArtistHeader.forget(a);
                     TextView tv = overlayView;
                     if (tv != null && tv.getContext() == a) overlayView = null;
@@ -574,11 +564,6 @@ public final class Features {
                         PlayerScreen.tick(activity, decor, (ViewGroup) page, expanded);
                     } catch (Throwable t) {
                         failed("ui", t);
-                    }
-                    try {
-                        ArtistArt.tick(activity, decor, (ViewGroup) page, expanded);
-                    } catch (Throwable t) {
-                        failed("artistArt", t);
                     }
                     int want = expanded && !PlayerScreen.on() ? View.VISIBLE : View.INVISIBLE;
                     View art = decor.findViewById(activity.getResources().getIdentifier("player_view_pager_container", "id", pkg));

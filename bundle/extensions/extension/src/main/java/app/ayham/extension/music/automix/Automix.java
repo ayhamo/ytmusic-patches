@@ -1990,6 +1990,8 @@ public final class Automix {
             Engine.speed(player, (float) want);
             speedSet = (float) want;
             Log.i(TAG, String.format(Locale.US, "%s plays at its playlist speed x%.5f", id, want));
+        } else if (off) {
+            speedSet = (float) want; // the mix that brought it in left it at that speed: ours to undo too
         } else if (!off && speedSet != 0 && Math.abs(now - 1) > 1e-6 && Math.abs(now - speedSet) < 1e-6) {
             Engine.speed(player, 1f);
             speedSet = 0;
@@ -2006,7 +2008,10 @@ public final class Automix {
             return;
         }
         if (player == null) return;
-        if (Math.abs(Engine.speedOf(player) - speedSet) < 1e-6) Engine.speed(player, 1f);
+        if (Math.abs(Engine.speedOf(player) - speedSet) < 1e-6) {
+            Engine.speed(player, 1f);
+            Log.i(TAG, "automix is off: the song goes back from its playlist speed to x1");
+        }
         speedSet = 0;
     }
 

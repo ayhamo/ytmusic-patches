@@ -2429,7 +2429,7 @@ public final class Planner {
 
     /**
      * The loop mix's sung spans, as the baseline reads lines (the extension's loopSpansFromLines,
-     * d26dc16): each line padded 0.15 s before and 0.35 s after; a line with word times ends at its
+     * 48d1ce4): each line padded 0.15 s before and 0.35 s after; a line with word times ends at its
      * last word, one without at its own end, else at the next line, 10 s at most.
      */
     public static double[][] loopSpansFromLines(List<LineShape> all) {
@@ -2906,7 +2906,7 @@ public final class Planner {
 
         double outEnd = Math.min(out.durationSec - 0.5, outBuffer.duration() - 0.1);
         double outFirst = Math.max(earliestOutSec, out.durationSec - OUT_SEARCH_SEC);
-        // the baseline (versions.md "The loop mix's baseline", the extension's d26dc16): each song's own
+        // the baseline (versions.md "The loop mix's baseline", the extension's 48d1ce4): each song's own
         // grid and the loop's padded lyric spans (loopSpansFromLines) as given
         Clean outPick = firstClean(bars -> {
             List<double[]> l = loopsBetween(out.tailBeats, out.firstDownbeatSec, outBar, outFirst, outEnd, bars, out.musicVideo);

@@ -20,7 +20,7 @@ public final class Protocol {
 
     /**
      * The one User-Agent for every addon call and the audio file (the user's call): a browser's,
-     * never upstream's (an addon developer blocks every agent that says "upstream").
+     * never the original app's (an addon developer blocks every agent that says "upstream").
      */
     public static final String USER_AGENT = "Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:159.0) Gecko/20100101 Firefox/159.0";
 
@@ -267,7 +267,7 @@ public final class Protocol {
         }
     }
 
-    /** §4a: the /stream budget (Fork settings's manifest field), defaults 5 a minute, 60 uncached an hour. */
+    /** §4a: the /stream budget (upstream fork's manifest field), defaults 5 a minute, 60 uncached an hour. */
     public static final class Limits {
         public final int streamsPerMinute;
         public final int uncachedPerHour;
@@ -292,7 +292,7 @@ public final class Protocol {
         public List<Setting> settings = new ArrayList<>();
         /** false: never used for downloads. */
         public boolean allowDownloads;
-        /** upstreamAuth: needs the official, signed upstream app; unsupported. */
+        /** upstreamAuth: the addon only works in its own signed app; unsupported. */
         public boolean needsOfficial;
         public Limits limits = DEFAULT_LIMITS;
     }

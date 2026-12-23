@@ -1,7 +1,7 @@
 package app.ayham.extension.music.natives;
 
 /**
- * The JNI entry points of upstream's libautomix_analysis.so are bound to this class name.
+ * The JNI entry points of libautomix_analysis.so are bound to this class name.
  */
 public final class TrackFeatures {
     private TrackFeatures() {

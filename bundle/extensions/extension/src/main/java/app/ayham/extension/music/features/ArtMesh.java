@@ -1,7 +1,7 @@
 package app.ayham.extension.music.features;
 
 /**
- * upstream's player backdrop (ArtworkMeshBackdrop.kt): no blur of the art and no reflection, a
+ * Upstream's player backdrop (ArtworkMeshBackdrop.kt): no blur of the art and no reflection, a
  * tiny colour map of the cover drawn stretched over the whole screen. The cover is averaged into a
  * 6 x 6 grid; the grid row at the seam (the banner's bottom) stays, every row below it is the
  * cover flipped and turned sideways (its colours without reading as a mirror). Resampled to 32 px
@@ -108,7 +108,7 @@ final class ArtMesh {
         return out;
     }
 
-    /** upstream's lift of a colour (0..1 each): saturation x VIBRANCE (at most 1), lightness at least FLOOR. */
+    /** Upstream's lift of a colour (0..1 each): saturation x VIBRANCE (at most 1), lightness at least FLOOR. */
     static int lift(float red, float green, float blue, float[] hsl) {
         toHsl(red, green, blue, hsl);
         hsl[1] = Math.min(1f, hsl[1] * VIBRANCE);

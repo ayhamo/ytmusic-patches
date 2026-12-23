@@ -15,11 +15,11 @@ private val NATIVE_LIBS = listOf(
 
 /**
  * The native libraries automix needs, added to the APK:
- * Copies upstream's analyser and ONNX Runtime (arm64-v8a, the only ABI YT Music ships) into lib/.
+ * Copies the analyser and ONNX Runtime (arm64-v8a, the only ABI YT Music ships) into lib/.
  */
 val nativeLibrariesPatch = patch(
-    name = "Automix libraries",
-    description = "Adds upstream's audio analyser, its loop-mix renderer and ONNX Runtime (arm64), and automix's two models. Needed by automix in \"Apple Music style player and Automix v2\".",
+    name = "Automix v2 libraries",
+    description = "Adds the audio analyser, the loop-mix renderer and ONNX Runtime (arm64), and the two models. Needed by Automix v2 in \"Apple Music style player and Automix v2\".",
     default = true,
 ) {
     compatibleWith(COMPATIBILITY_YOUTUBE_MUSIC)

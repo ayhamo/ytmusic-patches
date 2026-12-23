@@ -1,6 +1,6 @@
 # YT Music patches
 
-Patches for YouTube Music that add automix, a new player screen, animated artwork and lossless add-ons. They are applied together with Morphe's own patches in Morphe Manager.
+Patches for YouTube Music that add Automix v2, an Apple Music style player, animated artwork and lossless add-ons. They are applied together with Morphe's own patches in Morphe Manager.
 
 [![Latest release](https://img.shields.io/github/v/release/ayhamo/ytmusic-patches?label=release)](https://github.com/ayhamo/ytmusic-patches/releases/latest)
 [![License: GPL-3.0](https://img.shields.io/badge/license-GPL--3.0-blue)](LICENSE)
@@ -35,13 +35,13 @@ The settings are in YouTube Music under **Settings > Morphe > Fork settings**.
 | YouTube Music | 9.35.54 |
 | Morphe patches | 2.7.0 |
 | Android | 8.0 or newer |
-| Phone | 64-bit ARM (arm64-v8a) for automix |
+| Phone | 64-bit ARM (arm64-v8a) for Automix v2 |
 
 Other versions are untested.
 
 ## Features
 
-### Automix
+### Automix v2
 - Beat-matched transitions between songs. The songs are analysed on your phone.
 - Songs up to 12% apart in tempo are matched. Pairs that can't be matched get another transition, such as a filter mix or an echo out.
 - Keys are checked, so clashing songs get a short overlap or none.

@@ -332,7 +332,7 @@ public final class AddonClient {
         return m;
     }
 
-    /** §2: an addon from a pasted link. An addon that needs the official upstream app is refused. */
+    /** §2: an addon from a pasted link. An addon that only works in its own app is refused. */
     public Discovered discover(String pasted) {
         String raw = Js.trim(Js.text(pasted)).replaceAll("/+$", "");
         String base = Protocol.baseOf(raw);

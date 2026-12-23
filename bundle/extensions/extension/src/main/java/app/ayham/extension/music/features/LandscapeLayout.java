@@ -1,11 +1,11 @@
 package app.ayham.extension.music.features;
 
 /**
- * upstream's landscape player, turned into pixel rectangles for YT's views.
+ * Upstream's landscape player, turned into pixel rectangles for YT's views.
  *
  * Pure arithmetic, no Android calls, so it runs in plain JUnit. Every rule
  * names the upstream line it copies. Paths are short for
- * sharedUi/src/jvmSharedMain/kotlin/com/music/upstream/ui/player/.
+ * sharedUi/src/jvmSharedMain/kotlin/.../ui/player/.
  */
 final class LandscapeLayout {
 
@@ -177,7 +177,7 @@ final class LandscapeLayout {
 
     /** The stack's offsets from its top for these heights (0: not shown); its total height. */
     private static int stack(int[] heights, int[] offsets, int gapCredits, int gapTransport, int gapVolume) {
-        // upstream's credits spacer sits before the lyric strip, which is
+        // Upstream's credits spacer sits before the lyric strip, which is
         // optional, so with no lyric it lands before the scrubber instead.
         int[] gaps = {0, gapCredits, heights[1] > 0 ? 0 : gapCredits, gapTransport, gapVolume};
         int y = 0;

@@ -44,7 +44,7 @@ final class ArtBackdrop {
     private static final long CHECK_MS = 100;
     /** BLURRED_ARTWORK_SCRIM_ALPHA; the mirrored tall clip's 24dp blur (ClipFrameBleed) and the full-screen 48dp one (FullscreenBackdropBlurRadius). */
     private static final int SCRIM = 0;
-    /** upstream's MESH_REFRESH_MS: a clip's mesh is made again from its frame this often. */
+    /** Upstream's MESH_REFRESH_MS: a clip's mesh is made again from its frame this often. */
     private static final long CLIP_MESH_MS = 3000;
     private static long clipMeshAt;
     private static final float CLIP_BLUR_DP = 24, CLIP_SCALE = 8, BACKDROP_BLUR_DP = 48, BACKDROP_SCALE = 16;

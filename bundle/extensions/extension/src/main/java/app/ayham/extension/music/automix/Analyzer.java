@@ -1196,7 +1196,7 @@ final class Analyzer {
         }
         long beatsDone = SystemClock.elapsedRealtime();
 
-        // upstream's native analyser: the key's fallback, and the grid when Beat This! finds none
+        // Upstream's native analyser: the key's fallback, and the grid when Beat This! finds none
         long tn = 0;
         JSONObject nat = null;
         if (nativeRuns(key, beats, m)) {

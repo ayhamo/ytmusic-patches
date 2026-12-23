@@ -1,5 +1,5 @@
 # Host (linux x86_64) natives for AnalysisCasesRealTest: the phone's analyser, run on the PC.
-#   - libautomix_analysis.so, built from upstream's source (app/src/main/cpp/CMakeLists.txt's file list
+#   - libautomix_analysis.so, built from the source scripts/build-natives.sh names (app/src/main/cpp/CMakeLists.txt's file list
 #     and flags, minus Android's log library) with gcc:14, against the JNI headers of the
 #     ytm-patches-tools JDK the unit tests run on (whose libstdc++, GCC 15's, is newer than gcc:14's)
 #   - libonnxruntime.so and libonnxruntime4j_jni.so from Maven Central's desktop onnxruntime jar (sha1
@@ -8,7 +8,7 @@
 #   -v "<out>:/natives" -e AUTOMIX_NATIVES=/natives
 # to the docker command. Nothing here is committed: the output goes under work/ (git-ignored).
 param(
-    [string]$upstream = "D:\Programs\Projects\upstream",
+    [string]$Source = "D:\Programs\Projects\Upstream",
     [string]$Out = (Join-Path $PSScriptRoot "..\work\scratch\analysis-natives"),
     [string]$Ort = "1.28.0"
 )
@@ -20,7 +20,10 @@ docker run --rm -v "${Out}:/out" --entrypoint sh ytm-patches-tools -c 'rm -rf /o
 if ($LASTEXITCODE -ne 0) { throw "JNI headers not copied" }
 $sh = @'
 set -e
-N=/bc/native; J=/bc/app/src/main/cpp
+mkdir /tmp/s && cd /bc && cp -r --parents native/analyzer app/src/main/cpp/jni /tmp/s && cd /tmp/s
+# the names our Java classes bind to, as in build-natives.sh
+grep -rli upstream . | xargs sed -i -E 's#com_music_upstream_playback_(smart|loopmix)#app_ayham_extension_music_natives#g'
+N=/tmp/s/native; J=/tmp/s/app/src/main/cpp
 g++ -std=c++17 -O3 -fvisibility=hidden -fPIC -shared \
   -o /out/libautomix_analysis.so \
   $N/analyzer/audio_analysis.cpp $N/analyzer/tempo_analysis.cpp $N/analyzer/resampler.cpp \
@@ -37,7 +40,7 @@ ls -l /out
 '@
 # (the script goes in a file: Windows PowerShell mangles quotes in a native argument)
 [IO.File]::WriteAllText((Join-Path $Out ".build.sh"), ($sh -replace "`r", ""))
-docker run --rm -e ORT=$Ort -v "${upstream}:/bc:ro" -v "${Out}:/out" gcc:14 sh /out/.build.sh
+docker run --rm -e ORT=$Ort -v "${Source}:/bc:ro" -v "${Out}:/out" gcc:14 sh /out/.build.sh
 $code = $LASTEXITCODE
 foreach ($p in @($jni, (Join-Path $Out ".build.sh"))) { if (Test-Path $p) { Remove-Item -Recurse -Force $p } }
 if ($code -ne 0) { throw "native build failed" }

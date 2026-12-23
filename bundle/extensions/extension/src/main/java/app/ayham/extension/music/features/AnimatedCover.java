@@ -182,7 +182,7 @@ final class AnimatedCover {
                     + " pageY=" + at[1] + " artist=" + (a == null ? null : ((TextView) a).getText())
                     + " title=" + text(page, titleId, artistId, true));
         }
-        // upstream's clip plays only while the music plays: paused, it holds its frame
+        // Upstream's clip plays only while the music plays: paused, it holds its frame
         boolean music = PlayerScreen.playingFor(activity, 0) == Boolean.TRUE; // unknown (no session yet, a fresh start paused): held
         if (!wanted || now - lastTextCheck < 500) {
             applyVisibility(wanted, music);

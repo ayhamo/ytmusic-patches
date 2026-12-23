@@ -51,7 +51,7 @@ public class FullArtTest {
         assertEquals(0.634f, Math.min(0.85f, Math.max(1400 / H, start + FullArt.MIN_FADE_SPAN)), 1e-3f);
     }
 
-    // upstream's card box: min(screen - 2 x 30dp, 560dp)
+    // Upstream's card box: min(screen - 2 x 30dp, 560dp)
 
     @Test
     public void cardBoxIsCappedAt560dp() {

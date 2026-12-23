@@ -32,12 +32,12 @@ import java.util.Map;
 import java.util.WeakHashMap;
 
 /**
- * upstream's phone now-playing screen, built from YT Music's own views. Property ui=apple.
+ * Upstream's phone now-playing screen, built from YT Music's own views. Property ui=apple.
  * <p>
  * Nothing of YT's is hidden or redrawn: its title row, seek bar + controls and chips row stay
  * YT's views and only get drawn in upstream's order (translationY, given back whenever the player
  * collapses, a sheet opens or the switch goes off). Ours fills the gaps between them, as in
- * upstream: the artwork mesh behind the page, the stats right over the title, the lyric line
+ * Upstream: the artwork mesh behind the page, the stats right over the title, the lyric line
  * under the title (filled word by word when the lyrics carry word timings)
  * and the automix band on YT's seek bar. YT's chips row stays whole, under the controls (its
  * Lyrics chip and the swipe-up sheet cover lyrics and the queue); YT's cast button stays in its top bar. Every text and icon is white at a fixed alpha.
@@ -149,7 +149,7 @@ final class PlayerScreen {
         View controls = decor.findViewById(id(a, "music_playback_controls"));
         View chips = decor.findViewById(id(a, "video_action_bar"));
         View sheet = decor.findViewById(id(a, "player_bottom_sheet"));
-        // upstream's landscape player (a phone on its side, a tablet): two columns, see landscape()
+        // Upstream's landscape player (a phone on its side, a tablet): two columns, see landscape()
         boolean land = LandscapeLayout.available(decor.getWidth(), decor.getHeight(), a.getResources().getDisplayMetrics().density);
         // YT's Up next / Lyrics / Related sheet shrinks the art to a strip: the sheet owns the screen then
         // (upright only: on its side, opened there, YT leaves the art pager a 135 px strip anyway, and
@@ -633,7 +633,7 @@ final class PlayerScreen {
             }
         }
         // the content starts under the page's top bar (collapse, song/video, cast, â®), which is where
-        // upstream has its 24dp handle strip, and ends above the Up next sheet's handle
+        // Upstream has its 24dp handle strip, and ends above the Up next sheet's handle
         // a normal screen on its side, as upright: the status and navigation bars shown (YT's
         // landscape player hides them), YT's top bar below the status bar
         navStrip(a, decor);
@@ -2448,7 +2448,7 @@ final class PlayerScreen {
         View t = song == null ? null : song.findViewById(id(a, "title"));
         if (t != null && t.getLeft() > 0) side = t.getLeft();
 
-        // upstream's SleeveNerdStats: labelSmall with a soft black shadow; the stream line at
+        // Upstream's SleeveNerdStats: labelSmall with a soft black shadow; the stream line at
         // 65% white, the Automix line under it at 50% (up to two lines)
         stats = text(a, 11, 0xA6FFFFFF, false);
         stats.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
@@ -2673,7 +2673,7 @@ final class PlayerScreen {
                 lum += r + g + b;
                 Color.colorToHSV(c, hsv);
                 hsv[1] = Math.min(1f, hsv[1] * 1.12f);
-                // upstream's floor keeps black art from a dead black page; the cap is ours: plain white
+                // Upstream's floor keeps black art from a dead black page; the cap is ours: plain white
                 // text (no blend modes here) has to stay readable on light art.
                 hsv[2] = Math.max(0.06f, Math.min(0.42f, hsv[2]));
                 grid[(n - 1 - gy) * n + gx] = Color.HSVToColor(hsv);
@@ -2748,7 +2748,7 @@ final class PlayerScreen {
                 draw(c, now, Math.round(255 * t));
                 if (t < 1f) postInvalidateOnAnimation();
             }
-            // upstream's scrim over every backdrop (ArtworkMeshBackdrop: black 6% to 30%), enough to keep
+            // Upstream's scrim over every backdrop (ArtworkMeshBackdrop: black 6% to 30%), enough to keep
             // white text off a bright sleeve; the bleed and the clip's backdrop had none (a near-white
             // cover left the title, times and controls white on white); a bright cover gets more (ArtMesh.glare)
             // eased to a new song's amount, no step
@@ -2803,7 +2803,7 @@ final class PlayerScreen {
             invalidate();
         }
 
-        /** upstream's chrome: full white is 0.73 under the blend, anything else 0.15 below its strength. */
+        /** Upstream's chrome: full white is 0.73 under the blend, anything else 0.15 below its strength. */
         private final float FULL = CHROME_FULL;
 
         private int white(float a) {
@@ -2850,7 +2850,7 @@ final class PlayerScreen {
                 k = k * k * (3 - 2 * k);
                 alpha = 1f - 0.6f * k;
             }
-            // upstream's LosslessLabel under its additiveChrome: the row is added onto the backdrop
+            // Upstream's LosslessLabel under its additiveChrome: the row is added onto the backdrop
             // (Plus), so the artwork's colour tints the white and no shadow is needed. Glyph at
             // chromeWhite(0.7), text at 0.73 ("full" under the blend); unconfirmed rows at 0.45.
             // Each chrome white is 0.15 under its plain strength, so more of the backdrop shows.
@@ -2885,7 +2885,7 @@ final class PlayerScreen {
                 canvas.drawRoundRect(new android.graphics.RectF(3, 12, 9, 21), 2, 2, glyph);
                 canvas.drawRoundRect(new android.graphics.RectF(15, 12, 21, 21), 2, 2, glyph);
             } else if (atmos) {
-                // upstream's ic_dolby_atmos: Dolby's double-D as Apple Music draws it, the two Ds filled
+                // Upstream's ic_dolby_atmos: Dolby's double-D as Apple Music draws it, the two Ds filled
                 if (dolby == null) {
                     dolby = new android.graphics.Path();
                     dolby.moveTo(0, 0);
@@ -3060,7 +3060,7 @@ final class PlayerScreen {
                 float w = base + (1 - base) * look[0];
                 paint.setColor((Math.round(255 * look[1]) << 24) | 0xFFFFFF);
                 canvas.drawRoundRect(left, cy - h / 2, left + (right - left) * w, cy + h / 2, h / 2, h / 2, paint);
-                // upstream's time label turns into "Mixing" (the extension's too), pulsing on the same beat,
+                // Upstream's time label turns into "Mixing" (the extension's too), pulsing on the same beat,
                 // just under the bar (it sat level with YT's times and touched the pause button: item 5)
                 pill.setEmpty();
                 label.setAlpha(Math.round(255 * look[2]));
@@ -3085,13 +3085,13 @@ final class PlayerScreen {
         }
     }
 
-    /** upstream's mix bar (PlayerControls PlayerScrubber): the sweep to the bar's end, the beat pulse fading in. */
+    /** Upstream's mix bar (PlayerControls PlayerScrubber): the sweep to the bar's end, the beat pulse fading in. */
     static final long COVER_MS = 700, PULSE_FADE_MS = 900;
     static final float FILL_ALPHA = 0.92f, LABEL_ALPHA = 0.85f;
 
     static final float CHROME_FULL = 0.73f;
 
-    /** upstream's additive chrome: full white is 0.73 under the blend, anything else 0.15 below its strength. */
+    /** Upstream's additive chrome: full white is 0.73 under the blend, anything else 0.15 below its strength. */
     static float chromeWhite(float a) {
         return a >= CHROME_FULL ? CHROME_FULL : a - 0.15f;
     }
@@ -3232,7 +3232,7 @@ final class PlayerScreen {
     }
 
     /**
-     * upstream's "awake" art rule from YT's session: true while YT plays or buffers (a track change
+     * Upstream's "awake" art rule from YT's session: true while YT plays or buffers (a track change
      * or a seek is no pause), and for [holdMs] after it paused. Null when the session is not found.
      */
     static Boolean playingFor(Activity a, long holdMs) {
@@ -3379,7 +3379,7 @@ final class PlayerScreen {
     /** The "..." menu: upstream's two art switches, then YT's own menu. */
     private static void menu(Activity a, View anchor) {
         android.widget.PopupMenu m = new android.widget.PopupMenu(a, anchor);
-        m.getMenu().add(0, 4, 0, "Automix overview");
+        m.getMenu().add(0, 4, 0, "Automix v2 overview");
         m.getMenu().add(0, 5, 0, "Play from the best part");
         m.getMenu().add(0, 1, 0, "Fullscreen cover art").setCheckable(true).setChecked(Features.switchOn("fullArt"));
         m.getMenu().add(0, 2, 1, "Animated covers").setCheckable(true).setChecked(Features.switchOn("canvas"));
@@ -3456,7 +3456,7 @@ final class PlayerScreen {
         return null;
     }
 
-    /** upstream's title row "...", on a 34dp white disc at 18%. */
+    /** Upstream's title row "...", on a 34dp white disc at 18%. */
     private static final class MoreButton extends View {
         private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
 

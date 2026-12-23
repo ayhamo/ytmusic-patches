@@ -140,7 +140,7 @@ public final class Quality {
     }
 
     /**
-     * upstream's lossless wave (ic_lossless.xml, viewport 100 x 53.36), M/L/Z only: parsed into
+     * Upstream's lossless wave (ic_lossless.xml, viewport 100 x 53.36), M/L/Z only: parsed into
      * polygons of x,y pairs for an android.graphics.Path.
      */
     public static final float WAVE_W = 100f, WAVE_H = 53.36f;

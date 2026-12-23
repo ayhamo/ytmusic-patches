@@ -187,6 +187,7 @@ public final class Features {
                 MusicVideoType.migrateAutoSong(appContext);
                 startLyricsPoll();
                 EqPresets.register(appContext);
+                SettingsBackup.watch(appContext);
                 watchLifecycle(activity.getApplication());
                 OfflineIndex.start(appContext); // downloads: old lyrics handed to Morphe, removed songs' files, unfinished ones
             }

@@ -91,8 +91,9 @@ Run the Python tests from the main folder with `python -m unittest discover -s t
 
 - [Morphe](https://github.com/MorpheApp/morphe-patches): the patcher and the patches this project builds on.
 - [AutoMix](https://github.com/heydavidf/automix) by heydavidf: the base of Automix.
-- [Metrolist](https://github.com/MetrolistGroup/Metrolist): animated covers and canvas lookup.
+- [Metrolist](https://github.com/MetrolistGroup/Metrolist): animated covers, blurred full-screen art and canvas lookup.
 - [Beat This!](https://github.com/CPJKU/beat_this) and [Open-Unmix](https://github.com/sigsep/open-unmix-pytorch): the beat and vocal models.
+- [Essentia](https://github.com/MTG/essentia): the key finder.
 - [ONNX Runtime](https://github.com/microsoft/onnxruntime) and [Signalsmith Stretch](https://github.com/Signalsmith-Audio/signalsmith-stretch): running the models and changing tempo.
 
 ## License

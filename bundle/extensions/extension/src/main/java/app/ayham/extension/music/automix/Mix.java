@@ -791,7 +791,7 @@ public final class Mix {
         m.askAt = Math.min(Math.min(x.handoffAt, x.elementAt - 1.5 - NEXT_LEAD), m.outEnd - 1.5);
 
         double cut = Planner.BASS_CUT_DB;
-        // the baseline's gains (the extension's 48d1ce4): A 1 through the enter bars, to 0.6 over the
+        // the baseline's gains (the extension's 320b20f): A 1 through the enter bars, to 0.6 over the
         // ramp, to 0 at the release; B to 0.55 over the enter bars, to 1 over the ramp
         m.out.gain.set(0, -H).lin(1, 0).set(1, x.enterEnd).lin(0.6, x.rampEnd).lin(0, x.releaseAt);
         m.in.gain.set(0, 0).lin(0.55, x.enterEnd).lin(1, x.rampEnd);

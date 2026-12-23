@@ -362,7 +362,7 @@ public class PlannerTest {
         return b;
     }
 
-    // versions.md "Loop mix", the extension's ff58096: a music video loops on the beat model's own
+    // versions.md "Loop mix", the extension's 22b0677: a music video loops on the beat model's own
     // downbeats only (no constant grid), and its vocal mask stands in for the song's synced lyrics
     @Test
     public void musicVideoLoopsOnItsOwnDownbeatsAndMask() {

@@ -432,7 +432,7 @@ public final class AddonPrep {
     public static synchronized void dropped(String id, String why) {
         Prepared p = ready.remove(id);
         // its file deleted under it (a storage cleanup, a file manager): searched and opened once
-        // more on the next tick, not YouTube's audio for RETRY_MS (the PC's f8b8b96); a second
+        // more on the next tick, not YouTube's audio for RETRY_MS (the PC's 88482f8); a second
         // loss of the same song is a failure as any other
         if (p != null && gone(p) && lostOnce.add(id)) {
             Log.w(TAG, "dropped " + id + ": its file is gone (" + why + "); searched again");

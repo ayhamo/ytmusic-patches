@@ -16,10 +16,9 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 /**
- * Whether an addon's row is the same recording as a YouTube Music song: upstream's TrackMatcher
- * (v1.9.2) as the
- * extension ports it in src/addons/track-matcher.js, line for line. spec/addons/matcher-cases.json
- * holds for it as for upstream (protocol.md §7), except our mashup rule ({@link #isMashup}, the
+ * Whether an addon's row is the same recording as a YouTube Music song: the
+ * extension's src/addons/track-matcher.js, line for line. spec/addons/matcher-cases.json
+ * holds for it (protocol.md §7), with our mashup rule ({@link #isMashup}, the
  * "(ours, mashups)" cases).
  *
  * Titles are taken apart into the words that carry identity (must agree), the markers of a

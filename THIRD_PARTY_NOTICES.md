@@ -5,7 +5,7 @@ This project is licensed under the GPL-3.0 (`LICENSE`). It contains or is based 
 | Component | Where | License | Source |
 |---|---|---|---|
 | Morphe patches and patches template | build setup; the patches call Morphe's code in the app | GPL-3.0, with the terms in `NOTICE` | https://github.com/MorpheApp/morphe-patches |
-| AutoMix (heydavidf), through the web version and the YT Music Extension | `extension/music/automix/`, `spec/automix/` (ported and changed) | AGPL-3.0 | https://github.com/heydavidf/automix |
+| AutoMix (heydavidf), the base of Automix, through the YT Music Extension | `extension/music/automix/`, `spec/automix/` (ported and changed) | AGPL-3.0 | https://github.com/heydavidf/automix |
 | Metrolist | animated covers, blurred full-screen art and canvas lookup in `extension/music/features/` (ported and changed) | GPL-3.0 | https://github.com/MetrolistGroup/Metrolist |
 | Essentia | `EssentiaKey.java`, a Java port of its key finder; `spec/automix/analysis-cases.md` | AGPL-3.0 | https://github.com/MTG/essentia |
 | Beat This! (`final0`, int8 ONNX) | `beat_this_final0_q8.onnx` | MIT | https://github.com/CPJKU/beat_this |

@@ -777,7 +777,7 @@ public final class Automix {
         // a mix armed but not begun is let go (playback.md: the sleep timer plays the song to its end)
         if (hold != null && e != null && e.running() && amx.state.equals("armed") && id.equals(e.m.outId)) e.abort(hold, false);
         // a saved mix armed before its songs were analysed (Planner, unanalysed): planned again with beat
-        // match once both are, while there is time before its hand-over (crossfade.js, extension 8556df1)
+        // match once both are, while there is time before its hand-over (crossfade.js, extension 4de0bf3)
         if (e != null && e.running() && amx.state.equals("armed") && id.equals(e.m.outId) && id.equals(amx.id)
                 && replanUnanalysed(amx.plan, Analyzer.get(app, id) != null && (next == null || Analyzer.get(app, next) != null), position(player) / 1000.0)) {
             Log.i(TAG, "both songs analysed now: the saved mix is planned again with beat match");

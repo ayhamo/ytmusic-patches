@@ -20,7 +20,7 @@ public final class Protocol {
 
     /**
      * The one User-Agent for every addon call and the audio file (the user's call): a browser's,
-     * never the original app's (an addon developer blocks every agent that says "upstream").
+     * never another app's (an addon developer blocks some apps by their agent).
      */
     public static final String USER_AGENT = "Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:159.0) Gecko/20100101 Firefox/159.0";
 
@@ -132,7 +132,7 @@ public final class Protocol {
      * A host (with or without its port) that is this device: localhost and *.localhost (a final dot
      * too), 127.0.0.0/8 and 0.0.0.0 in any form an address parser takes (2130706433, 0x7f000001,
      * 0177.0.0.1, 127.1), and IPv6 ::1, :: and the IPv4-mapped or -compatible forms of those
-     * (extension step 2, 6a1acb0). Read as numbers only: nothing is looked up.
+     * (extension step 2, b3af19d). Read as numbers only: nothing is looked up.
      */
     static boolean loopback(String host) {
         String h = host == null ? "" : host.toLowerCase(Locale.ROOT);
@@ -292,7 +292,7 @@ public final class Protocol {
         public List<Setting> settings = new ArrayList<>();
         /** false: never used for downloads. */
         public boolean allowDownloads;
-        /** upstreamAuth: the addon only works in its own signed app; unsupported. */
+        /** A key ending in "Auth" is on: the addon only works in its own signed app; unsupported. */
         public boolean needsOfficial;
         public Limits limits = DEFAULT_LIMITS;
     }
@@ -313,7 +313,9 @@ public final class Protocol {
         m.usable = m.resources.isEmpty() || m.resources.contains("search");
         m.settings = readSettings(j.get("settings"));
         m.allowDownloads = Js.flag(j.get("allowDownloads"), true);
-        m.needsOfficial = Js.flag(j.get("upstreamAuth"), false);
+        for (Map.Entry<String, Object> e : j.entrySet()) {
+            if (e.getKey().endsWith("Auth") && Js.flag(e.getValue(), false)) m.needsOfficial = true;
+        }
         m.limits = readLimits(j.get("limits"));
         return m;
     }

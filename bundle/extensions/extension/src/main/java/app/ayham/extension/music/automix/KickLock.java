@@ -82,9 +82,10 @@ public final class KickLock {
         }
         final double[] values = new double[n];
         for (int i = 10; i < n; i++) values[i] = Math.max(0, levels[i] - levels[i - 10]);
-        final double origin = side.origin + a / r;
+        // a hop is whole samples: 0.95 ms and not 1 ms at 44.1 kHz's 3150 a second
+        final double origin = side.origin + a / r, hop = step / r;
         return t -> {
-            long i = Math.round((t - origin) / HOP);
+            long i = Math.round((t - origin) / hop);
             return i >= 0 && i < values.length ? values[(int) i] : Double.NaN;
         };
     }

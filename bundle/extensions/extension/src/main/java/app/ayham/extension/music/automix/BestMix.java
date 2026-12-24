@@ -602,8 +602,6 @@ public final class BestMix {
         return "Best Mix: " + r.sorted + " songs sorted, " + r.planned + " pairs checked by the planner (" + r.beatMatched + " mix on the beat)";
     }
 
-    public static final String ALREADY = "Best Mix: the queue is already in its best order";
-
     // ---- rule 9: it keeps going ----
 
     /** Rule 9.4: the next block once this many songs or fewer are left after the playing one. */
@@ -799,11 +797,6 @@ public final class BestMix {
         }
 
         /**
-         * [after]: the queue after the playing song. A song it didn't write playing while songs it wrote still wait
-         * after it is the listener's Play next (pressed and skipped to before any check saw it, 2026-12-09); a new
-         * playlist, radio or song picked elsewhere leaves none of them.
-         */
-        /**
          * Rule 9.4 (PC audit 2026-12-16): the queue read again after a block was drawn, before it is
          * appended. An end reason when the run ends (Shuffle on, the queue no longer its own); "wait" when
          * the queue's end moved from [last] (the block goes back to the pool, drawn again next time);
@@ -816,6 +809,11 @@ public final class BestMix {
             return last.equals(nowLast) ? null : "wait";
         }
 
+        /**
+         * [after]: the queue after the playing song. A song it didn't write playing while songs it wrote still wait
+         * after it is the listener's Play next (pressed and skipped to before any check saw it, 2026-12-09); a new
+         * playlist, radio or song picked elsewhere leaves none of them.
+         */
         public String ended(String current, boolean shuffled, List<String> after) {
             if (shuffled) return "Shuffle is on";
             if (current == null) return "the queue was replaced";

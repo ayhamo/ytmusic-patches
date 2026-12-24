@@ -398,7 +398,7 @@ public final class Overview {
      * no pill, its duration from YT's player when it is the song playing.
      */
     public static SongTags songTags(String id) {
-        Analysis a = id == null || Automix.context() == null ? null : Analyzer.get(Automix.context(), id);
+        Analysis a = id == null || Automix.context() == null ? null : Analyzer.getAny(Automix.context(), id);
         double playerSec = Double.NaN;
         if ((a == null || !(a.durationSec > 0)) && id != null && id.equals(Automix.currentId())) {
             long ms = Automix.durationMs();

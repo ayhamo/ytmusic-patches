@@ -386,15 +386,15 @@ public final class Mix {
 
     // ---- building ----
 
-    /**
-     * A blend, filter mix or crossfade (not a fallback onto Morphe's crossfade). [outDuration]: the
-     * playing song's length as the player reports it.
-     */
     /** A's speed over the hand lead: its playlist speed (spotify-mixes.md rule 10), else x1. */
     static double leadRate(Planner.Plan p) {
         return !Double.isNaN(p.speedOut) ? p.speedOut : 1;
     }
 
+    /**
+     * A blend, filter mix or crossfade (not a fallback onto Morphe's crossfade). [outDuration]: the
+     * playing song's length as the player reports it.
+     */
     public static Mix blend(Planner.Plan p, String outId, String inId, double outDuration) {
         Mix m = new Mix();
         m.plan = p;

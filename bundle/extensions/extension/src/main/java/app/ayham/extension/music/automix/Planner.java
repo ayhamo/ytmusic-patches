@@ -246,10 +246,6 @@ public final class Planner {
     static final int LONG_INTRO_BARS = 16;
     static final double LONG_MAX_SEC = 16, LONG_CALM_MAX_SEC = 32;
 
-    static int autoBars(Analysis cur, Analysis next, Grid g, double entrySec, boolean filter) {
-        return autoBars(cur, next, g, entrySec, filter, 2);
-    }
-
     static int autoBars(Analysis cur, Analysis next, Grid g, double entrySec, boolean filter, int version) {
         double window = ENERGY_WINDOW_BEATS * g.beatSec;
         double exit = cur.durationSec - g.barSec;
@@ -963,10 +959,6 @@ public final class Planner {
     }
 
     /**
-     * Beat match Off (or Sync/Glide out of range): both songs at their own speed, overlapping over
-     * the window and length asked for; with neither asked for, the plain crossfade at the song's end.
-     */
-    /**
      * Why the phone can't play a placed window, or null: each song's opening (Analyzer.HEAD_SEC) and
      * end (TAIL_SEC) are kept decoded, so a window in the middle of a longer song has no audio here,
      * and B's player needs about 2 s of B after the mix to take over. Morphe's crossfade then plays.
@@ -1029,6 +1021,10 @@ public final class Planner {
         return s / 60 + ":" + (s % 60 < 10 ? "0" : "") + s % 60;
     }
 
+    /**
+     * Beat match Off (or Sync/Glide out of range): both songs at their own speed, overlapping over
+     * the window and length asked for; with neither asked for, the plain crossfade at the song's end.
+     */
     static Plan overlap(Analysis cur, Analysis next, Grid fromGrid, MixOverride ov, double earliest, String reason, List<String> warnings) {
         Plan base = fallback(cur, next, earliest, reason);
         MixOverride.Resolved outW = ov != null ? MixOverride.resolveWindow(ov.out, null) : null;
@@ -1388,23 +1384,36 @@ public final class Planner {
             // muffle: the playing song keeps its level while a low-pass closes over it, the next
             // fades in over the bars before the bass swap and takes the bass on it
             int B = effBars * 4;
-            double at = swap != null ? swap.at : 0.5;
+            // both sing at the swap: it moves to the bar nearest the middle where they don't (versions.md "The muffle's swap")
+            double usual = swap != null ? swap.at : 0.5, at = usual;
+            boolean clear = !bothSungAt(cur, next, mixOut, outSpan, mixIn, inPerOut, usual, sung);
+            if (!clear) {
+                double f = clearSwap(cur, next, mixOut, outSpan, mixIn, inPerOut, effBars, sung);
+                if (!Double.isNaN(f)) {
+                    at = f;
+                    clear = true;
+                }
+            }
             int leadBeats = (int) Math.min(MUFFLE_LEAD_BEATS, Math.round(at * B));
             double lead = leadBeats / (double) B;
-            double inAtSwap = mixIn + at * outSpan * inPerOut, inAtLead = mixIn + (at - lead) * outSpan * inPerOut;
+            double inAtLead = mixIn + (at - lead) * outSpan * inPerOut;
             double body = bassMean(cur, mixOut, mixOut + at * outSpan);
-            double outRisk = voiceRisk(cur, mixOut + at * outSpan - 0.5, mixOut + at * outSpan + 0.5, sung.out);
-            double inRisk = voiceRisk(next, inAtSwap - 0.5, inAtSwap + 0.5, sung.in);
-            boolean swapsSingers = (Double.isNaN(outRisk) ? 0 : outRisk) >= 0.5 && (Double.isNaN(inRisk) ? 0 : inRisk) >= 0.7;
-            if (!"muffle".equals(avoid) && !introShort && leadBeats >= MUFFLE_MIN_LEAD_BEATS && at + MUFFLE_EXIT_BEATS / (double) B <= 1 + 1e-6
-                    && (Double.isNaN(body) || body >= MUFFLE_MIN_BODY) && inAtLead >= MUFFLE_MIN_OPENING_SEC && !swapsSingers) {
-                shape = "muffle";
-                muffleLead = lead;
-                shapeWhy = why + ": a muffle (the playing song closes behind a low-pass)";
-            } else {
+            boolean muffleFits = !"muffle".equals(avoid) && !introShort && leadBeats >= MUFFLE_MIN_LEAD_BEATS && at + MUFFLE_EXIT_BEATS / (double) B <= 1 + 1e-6
+                    && (Double.isNaN(body) || body >= MUFFLE_MIN_BODY) && inAtLead >= MUFFLE_MIN_OPENING_SEC;
+            if (!muffleFits || !clear) {
                 // v2's last reach (V2_LAST_REACH_SEC): a drop-in up to 24 s back, then an echo out
                 Plan far = dropIn.at((int) Math.floor(MAX_DISCARD_SEC / fromGrid.barSec) + 1, V2_LAST_REACH_SEC);
-                return far != null ? far : echoOrHandoff(s, cur, next, fromGrid, toGrid, pos, earliest, why + " and no drop-in or muffle fits", sung, speeds);
+                Plan e = far != null ? far : echoOrHandoff(s, cur, next, fromGrid, toGrid, pos, earliest, why + " and no drop-in or muffle fits", sung, speeds);
+                // both sing on every bar: the muffle after all, before a straight hand-over
+                if (!muffleFits || !e.handoff) return e;
+            }
+            shape = "muffle";
+            muffleLead = lead;
+            shapeWhy = why + ": a muffle (" + (clear ? "the playing song closes behind a low-pass" : "the last resort: both sing on every bar") + ")";
+            if (swap != null && at != usual) {
+                long by = Math.round((at - usual) * effBars);
+                swap.at = at;
+                swap.moved = "off a bar both sing on, " + (by > 0 ? "+" : "") + by + " bar" + (Math.abs(by) == 1 ? "" : "s");
             }
         }
 
@@ -1607,11 +1616,6 @@ public final class Planner {
         String rerouted, by;
     }
 
-    static Reroute rerouteForVocals(Analysis cur, Analysis next, Grid fromGrid, Grid toGrid, double mixOut, double mixIn,
-                                    double outSpan, double inPerOut, double earliestOut, Sung sung) {
-        return rerouteForVocals(2, cur, next, fromGrid, toGrid, mixOut, mixIn, outSpan, inPerOut, earliestOut, sung);
-    }
-
     /**
      * [version] 3 (Automix v2): none within 12 s bringing the two under V2_CLASH_MAX, the nearest that
      * does up to 24 s back (V2_LAST_REACH_SEC, 2026-12-01).
@@ -1668,7 +1672,6 @@ public final class Planner {
         // v2: none within 12 s keeps them under V2_CLASH_MAX: the nearest that does, up to 24 s back
         if (version == 3 && (Double.isNaN(bestO) ? primary : bestO) > V2_CLASH_MAX && !Double.isNaN(farO)) {
             bestO = farO;
-            bestCost = farCost;
             bestMo = farMo;
             bestMi = farMi;
             bestK = farK;
@@ -2266,7 +2269,7 @@ public final class Planner {
         return "crossfade";
     }
 
-    /** A mix heard (at its hand-over; one aborted before doesn't count): kept in order, the last 16. */
+    /** A mix heard (to its real end, ended()): kept in order, the last 16. */
     public static synchronized void heard(String move) {
         heard(move, null);
     }
@@ -2735,6 +2738,25 @@ public final class Planner {
         return n > 0 ? sum / n : Double.NaN;
     }
 
+    /** Both songs sung (the playing one 0.5 or more, the next 0.7 or more) within half a second of [f] of the blend. */
+    private static boolean bothSungAt(Analysis cur, Analysis next, double mixOut, double outSpan, double mixIn, double inPerOut, double f, Sung sung) {
+        double o = mixOut + f * outSpan, i = mixIn + f * outSpan * inPerOut;
+        // (NaN, unknown, isn't sung)
+        return voiceRisk(cur, o - 0.5, o + 0.5, sung.out) >= 0.5 && voiceRisk(next, i - 0.5, i + 0.5, sung.in) >= 0.7;
+    }
+
+    /** The bar nearest the middle, a quarter to three quarters into the blend, where not both are sung; NaN: none. */
+    private static double clearSwap(Analysis cur, Analysis next, double mixOut, double outSpan, double mixIn, double inPerOut, int bars, Sung sung) {
+        int best = 0;
+        for (int b = 1; b < bars; b++) {
+            double f = b / (double) bars;
+            if (f < 0.25 || f > 0.75 || bothSungAt(cur, next, mixOut, outSpan, mixIn, inPerOut, f, sung)) continue;
+            // (the distance to the middle in half bars, whole numbers: a tie is a tie)
+            if (best == 0 || Math.abs(2 * b - bars) < Math.abs(2 * best - bars)) best = b;
+        }
+        return best == 0 ? Double.NaN : best / (double) bars;
+    }
+
     static final class Swap {
         double at;
         String moved;
@@ -2839,12 +2861,10 @@ public final class Planner {
     static final double MAX_SUNG_SHARE = 0.03;
     static final double MAX_SUNG_RUN_SEC = 0.2;
     static final double LYRIC_GUARD_SEC = 0.3;
-    public static final double LYRIC_LEAD_SEC = 0.15, LYRIC_TAIL_SEC = 0.35;
     static final double MIN_LOUDNESS = 0.6;
     static final double OUT_SEARCH_SEC = 60, IN_SEARCH_SEC = 45;
     public static final double OUT_REGION_SEC = OUT_SEARCH_SEC + 5, IN_REGION_SEC = IN_SEARCH_SEC + 40;
     public static final double LOOP_SETUP_SEC = 15;
-    public static final double HANDOVER_SEC = 0.025;
     public static final double BASS_CUT_DB = -18;
 
     /** A decoded song for the loop search: its loudness (channel 0, the extension's rms) and length. */

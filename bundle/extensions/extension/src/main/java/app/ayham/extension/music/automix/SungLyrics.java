@@ -202,6 +202,7 @@ final class SungLyrics {
 
     /** The saved file's format: 2 marks credit lines; 4 was asked in the PC's lyrics order (the user's list); 5 with Genius last. */
     private static final int SAVED_VERSION = 5;
+    private static final long EMPTY_MS = 7 * 86_400_000L;
 
     private static File file(Context c, String id) {
         return new File(new File(c.getFilesDir(), "automix/lyrics"), id + ".json");
@@ -209,7 +210,8 @@ final class SungLyrics {
 
     /**
      * The saved line shapes; a file from before the line shapes ("spans") or before credit lines were
-     * marked or before the PC's order (a "v" under 4) counts as missing, so the song is asked again.
+     * marked or before the PC's order (another "v") counts as missing, so the song is asked again. So does
+     * "no synced lines" after a week: a provider's server error reads the same.
      */
     private static List<Planner.LineShape> load(Context c, String id) {
         try {
@@ -234,7 +236,7 @@ final class SungLyrics {
                 lines.add(new Planner.LineShape(l.getDouble("start"), l.isNull("end") ? Double.NaN : l.getDouble("end"), l.getInt("words"), wt,
                         l.optBoolean("credit")));
             }
-            return lines;
+            return lines.isEmpty() && System.currentTimeMillis() - f.lastModified() > EMPTY_MS ? null : lines;
         } catch (Throwable t) {
             return null;
         }

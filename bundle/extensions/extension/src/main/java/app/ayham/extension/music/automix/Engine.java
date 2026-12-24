@@ -202,7 +202,7 @@ final class Engine {
         android.content.Context c = Automix.context();
         if (c != null) Automix.prefs(c).edit().putLong(KEY_SEEK_LEAD, l).apply();
     }
-    private int seeks, nudges;
+    private int seeks;
     private boolean steady;
     private long lastErr = Long.MIN_VALUE;
     private boolean aligned;
@@ -1411,6 +1411,12 @@ final class Engine {
         }
     }
 
+    /** The listener changed what plays next, before our Next: ended, and the playing song planned again. */
+    void callOff(String why) {
+        byListener = true;
+        abort(why, true);
+    }
+
     /** Ends the mix early: the deck fades out quickly and YT's players are let go. */
     void abort(String why, boolean restoreOut) {
         if (stop || finished) return;
@@ -1829,7 +1835,6 @@ final class Engine {
         speedSetAt = now;
         nudgeUntil = now + dur;
         nudgeEnds.put(inPlayer, nudgeUntil);
-        nudges++;
         alignLog.append(String.format(Locale.US, " err %d ms -> x%.3f for %d ms;", err, sp, dur));
     }
 

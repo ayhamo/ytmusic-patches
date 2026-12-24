@@ -687,6 +687,8 @@ public final class Automix {
         Planner.LoopPlan loop;
         /** A mix that couldn't be built: not tried again before this (elapsedRealtime ms). */
         long buildRetryAt;
+        /** The last build begun: an older one still running is let go when it is ready. */
+        int build;
         /** The queue plays this song again next (rule 6): said once. */
         boolean self;
 
@@ -742,6 +744,15 @@ public final class Automix {
         main.postDelayed(Automix::tick, TICK_MS);
     }
 
+    /** What called the running mix off at the last tick (queueCallsOff), or null. */
+    private static String callOff;
+
+    /** Why a mix into [inId] is called off with [next] next in the queue (null: not known), or null. */
+    static String queueCallsOff(String inId, String next, boolean repeatOne) {
+        if (repeatOne) return "repeat one was turned on before the mix handed over";
+        return next != null && !next.equals(inId) ? "the queue changed before the mix handed over" : null;
+    }
+
     private static void step() {
         if (!enabled()) {
             normalSpeed();
@@ -786,12 +797,29 @@ public final class Automix {
             amx.shown = null;
             e = engine;
         }
+        // the queue changed, or repeat one came on, before our Next: the listener's (playback.md "The queue
+        // during a mix" rule 2). The queue is read once more first, so one odd read calls nothing off.
+        if (e != null && e.running() && !e.askedNext() && id.equals(e.m.outId)) {
+            String off = queueCallsOff(e.m.inId, next, repeatOne());
+            if (off == null) callOff = null;
+            else if (off.equals(callOff)) {
+                callOff = null;
+                e.callOff(off);
+                return;
+            } else {
+                callOff = off;
+                queueAt = 0;
+            }
+        } else callOff = null;
         previewStep(id, e);
         if (e != null && e.running()) return;
         playSpeed(player, id, next);
         double pos = position(player) / 1000.0, dur = duration(player) / 1000.0;
         if (pos < 0 || !(dur > 0)) return;
-        if (!id.equals(amx.id)) amx = new Song(id);
+        if (!id.equals(amx.id)) {
+            amx = new Song(id);
+            noTransition = false;   // the last pair's; this one's is read below, when it is planned
+        }
         // a song whose mix began and ended (or was cut short by going back) is played again from well
         // before its mix: planned again, or it stayed "done" and the overview said "Planning the mix…"
         // (phone, 2026-11-21: back three times during Vaina Loca > Si No Es Contigo). Its length too,
@@ -888,6 +916,7 @@ public final class Automix {
         amx.state = "building";
         building++;
         Song me = amx;
+        int build = ++me.build;
         Object outPlayer = player;
         String inId = next;
         new Thread(() -> {
@@ -900,7 +929,7 @@ public final class Automix {
                 Log.w(TAG, "mix build failed", t);
                 main.post(() -> {
                     building--;
-                    if (amx == me && me.state.equals("building")) {
+                    if (amx == me && me.build == build && me.state.equals("building")) {
                         me.state = "idle";
                         me.buildRetryAt = SystemClock.elapsedRealtime() + 5000;
                         previewLate(me.id, "the mix build failed");
@@ -910,7 +939,9 @@ public final class Automix {
             }
             main.post(() -> {
                 building--;
-                if (amx != me || !me.state.equals("building")) {
+                if (amx != me || me.build != build || !me.state.equals("building") || !inId.equals(nextId)) {
+                    // (the queue changed while it was built: planned again for the new pair)
+                    if (amx == me && me.build == build && me.state.equals("building")) me.state = "idle";
                     if (built != null) built.abort("stale", false);
                     return;
                 }
@@ -1199,6 +1230,10 @@ public final class Automix {
         }
     }
 
+    /** The saved mixes couldn't be read: nothing is written over them (playback.md "With other features" rule 8). */
+    private static boolean overridesUnreadable;
+    private static final String UNREADABLE = "Your saved mixes can't be read, so nothing was changed.";
+
     private static synchronized java.util.LinkedHashMap<String, MixOverride> overrides() {
         if (overrides != null) return overrides;
         overrides = new java.util.LinkedHashMap<>();
@@ -1213,6 +1248,7 @@ public final class Automix {
             }
         } catch (Throwable t) {
             Log.w(TAG, "pair overrides unreadable", t);
+            overridesUnreadable = true;
         }
         return overrides;
     }
@@ -1243,6 +1279,7 @@ public final class Automix {
     public static String setOverride(String pairKey, MixOverride ov) {
         synchronized (Automix.class) {
             java.util.LinkedHashMap<String, MixOverride> m = overrides();
+            if (overridesUnreadable) return UNREADABLE;
             String refused = MixOverride.saveInto(m, pairKey, ov, System.currentTimeMillis());
             if (refused != null) return refused;
             ov = m.get(pairKey);
@@ -1268,6 +1305,7 @@ public final class Automix {
         int saved = 0;
         synchronized (Automix.class) {
             java.util.LinkedHashMap<String, MixOverride> m = overrides();
+            if (overridesUnreadable) return new java.util.ArrayList<>(java.util.Collections.nCopies(pairKeys.size(), UNREADABLE));
             MixOverride was = pairKeys.contains(playing) ? m.get(playing) : null;
             MixOverride before = was == null ? null : was.copy();
             why = MixOverride.saveAllInto(m, pairKeys, ovs, System.currentTimeMillis());
@@ -1605,6 +1643,7 @@ public final class Automix {
             if (m.plan != null) return "Automix v2 · " + describePlan(m.plan, 0, null);
             return "Automix v2 · mixing now";
         }
+        if (repeatOne()) return "Automix v2 · no mix while this song repeats";
         Song s = amx;
         Object player;
         try {
@@ -1687,7 +1726,8 @@ public final class Automix {
         @Override
         public void onFinished(Engine e, boolean ok, String why) {
             if (engine == e) engine = null;
-            if (e.m.inId.equals(cameId)) cameTo = Math.max(cameAt, positionMs() / 1000.0);
+            if (e.m.inId.equals(cameId) && !e.askedNext()) cameId = cameFrom = "";   // it never came in
+            else if (e.m.inId.equals(cameId)) cameTo = Math.max(cameAt, positionMs() / 1000.0);
             if (why != null && !why.equals("stale") && !why.equals("built too late")) Log.i(TAG, "mix ended" + (ok ? "" : ": " + why));
             // the moves heard, for "no effect three times running": only a mix that played to its end counts
             Planner.ended(e.m.loopPlan != null ? "loop" : Planner.moveOf(e.m.plan),

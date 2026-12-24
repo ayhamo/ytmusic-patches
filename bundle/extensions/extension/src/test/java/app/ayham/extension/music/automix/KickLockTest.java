@@ -13,6 +13,10 @@ public class KickLockTest {
 
     /** 40 s of a 60 Hz kick (50 ms decay) every [beat] s from [offset]. */
     private static float[][] kicks(double beat, double offset) {
+        return kicks(beat, offset, SR);
+    }
+
+    private static float[][] kicks(double beat, double offset, int SR) {
         float[] x = new float[40 * SR];
         for (double k = offset; k < 40; k += beat) {
             int a = (int) Math.round(k * SR);
@@ -44,6 +48,16 @@ public class KickLockTest {
         assertNotNull(r);
         assertNull(r.toString(), r.none);
         assertEquals(r.toString(), 0.03, r.shift, 0.004);
+    }
+
+    @Test
+    public void songsOf44And48kHzLockToo() {
+        for (int[] r : new int[][]{{44100, 48000}, {48000, 44100}, {48000, 48000}}) {
+            KickLock.Result k = KickLock.kickLock(blend(0.5), KickLock.kickSource(kicks(0.5, 0, r[0]), r[0], 0, 0, 40),
+                    KickLock.kickSource(kicks(0.5, 0.03, r[1]), r[1], 0, 0, 40));
+            assertNull(r[0] + " into " + r[1] + ": " + k, k.none);
+            assertEquals(r[0] + " into " + r[1] + ": " + k, 0.03, k.shift, 0.002);
+        }
     }
 
     @Test

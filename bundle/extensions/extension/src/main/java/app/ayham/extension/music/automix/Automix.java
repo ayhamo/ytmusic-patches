@@ -134,11 +134,11 @@ public final class Automix {
             public void run() {
                 if (engine != e || !e.running()) return;
                 reads = Features.ytSessionPaused() ? reads + 1 : 0;
-                if (listenersPause(since, Features.ytTapPaused(), reads)) {
+                if (listenersPause(since, e.nextLoads(), Features.ytTapPaused(), reads)) {
                     e.stopNow("paused");
                     return;
                 }
-                if (SystemClock.elapsedRealtime() - from < NEXT_GRACE_MS - since + 1500) main.postDelayed(this, PAUSE_CHECK_MS);
+                if (SystemClock.elapsedRealtime() - from < Math.max(0, NEXT_GRACE_MS - since) + 1500) main.postDelayed(this, PAUSE_CHECK_MS);
             }
         });
     }
@@ -148,11 +148,12 @@ public final class Automix {
     static final int PAUSED_READS = 2;
 
     /**
-     * A YT pause [sinceNextMs] after our Next is the listener's: away from our Next, a tap on the play
-     * button to pause, or YT's session paused [pausedReads] checks in a row.
+     * A YT pause [sinceNextMs] after our Next is the listener's: away from our Next with the next song
+     * loaded ([loads]: it still loads, which can pause YT by itself), a tap on the play button to pause,
+     * or YT's session paused [pausedReads] checks in a row.
      */
-    static boolean listenersPause(long sinceNextMs, boolean tapPaused, int pausedReads) {
-        return sinceNextMs >= NEXT_GRACE_MS || tapPaused || pausedReads >= PAUSED_READS;
+    static boolean listenersPause(long sinceNextMs, boolean loads, boolean tapPaused, int pausedReads) {
+        return sinceNextMs >= NEXT_GRACE_MS && !loads || tapPaused || pausedReads >= PAUSED_READS;
     }
 
     /** Morphe's crossfade length while a mix plays: short, out of the way (our gate holds both players). */
@@ -1894,7 +1895,7 @@ public final class Automix {
     // ---------------------------------------------------------------------------------------------
     // YT's player and the screen
 
-    private static volatile Method posMethod, durMethod;
+    private static volatile Method posMethod, durMethod, stateMethod;
 
     /** The length of the song YT's player has now, or -1 (no player yet). */
     public static long durationMs() {
@@ -1924,6 +1925,17 @@ public final class Automix {
             return (long) m.invoke(player);
         } catch (Throwable t) {
             return -1;
+        }
+    }
+
+    /** The player has the song's data to play from here (its own state: READY). True when it can't be read. */
+    static boolean hasData(Object player) {
+        try {
+            Method m = stateMethod;
+            if (m == null || m.getDeclaringClass() != player.getClass()) stateMethod = m = player.getClass().getMethod("patch_getPlaybackState");
+            return (int) m.invoke(player) == 3;
+        } catch (Throwable t) {
+            return true;
         }
     }
 

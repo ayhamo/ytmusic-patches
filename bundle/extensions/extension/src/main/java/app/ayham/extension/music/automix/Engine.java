@@ -1188,6 +1188,19 @@ final class Engine {
             }
         }
         if (asked && inPlayer == null) pollIncoming();
+        if (asked && !handedOver && nextLoads() && Double.isNaN(fadeFrom)) {
+            // the copy plays on while the next song loads: the listener's pause and skip end it all the same
+            long now = SystemClock.elapsedRealtime();
+            if (pauseWatch.read(app.ayham.extension.music.features.Features.ytSessionPaused(), now)) {
+                stopNow("paused while the next song loads");
+                return;
+            }
+            String id = Automix.currentId();
+            if (inPlayer == null && id != null && !id.equals(m.outId) && !id.equals(m.inId)) {
+                abort("the song was skipped while it loaded", false);
+                return;
+            }
+        }
         if (inPlayer != null && !handedOver) {
             checkSong();
             if (!Double.isNaN(fadeFrom)) return;
@@ -1202,8 +1215,14 @@ final class Engine {
                 }
                 if (ip >= 0) lastInP = ip;
             }
+            if (seekWatch.read(ip, SystemClock.elapsedRealtime())) {
+                keepSpot = true;
+                byListener = true;
+                abort("the listener seeked the next song during the mix", true);
+                return;
+            }
             if (Double.isNaN(handoverAt)) {
-                if (loadWatch.read(ip, SystemClock.elapsedRealtime(), mix)) {
+                if (loadWatch.read(ip, Automix.hasData(inPlayer), SystemClock.elapsedRealtime(), mix)) {
                     // it plays again after loading, late by that long: one more seek for it
                     seeks = Math.min(seeks, 2);
                     measuredSinceSeek = true;   // the loading isn't the seek's own latency (learnLead)
@@ -1650,8 +1669,71 @@ final class Engine {
     }
 
     private final LoadWatch loadWatch = new LoadWatch();
+    private final SeekWatch seekWatch = new SeekWatch();
+    private final PauseWatch pauseWatch = new PauseWatch();
 
-    /** Whether the held player of the next song plays or still loads: its position moves on or stands still. */
+    /** YT was asked for the next song, and its player isn't there yet or still loads. */
+    boolean nextLoads() {
+        return asked && (inPlayer == null || loadWatch.loading());
+    }
+
+    /**
+     * The listener's pause while the next song loads: YT's session paused for HOLD_MS, once it has
+     * read as playing (or loading) after our Next.
+     */
+    static final class PauseWatch {
+        static final long HOLD_MS = 1000;
+        private boolean woke;
+        private long since = -1;
+
+        boolean read(boolean paused, long now) {
+            if (!paused) {
+                woke = true;
+                since = -1;
+            } else if (woke && since < 0) since = now;
+            return since >= 0 && now - since >= HOLD_MS;
+        }
+    }
+
+    /**
+     * The listener's seek on the next song during the mix: its position over FAR_MS from where it can
+     * have played to, for HOLD_MS. Our own seeks aren't: from one on, its target counts, and the place
+     * before it too until it lands (some seeks don't).
+     */
+    static final class SeekWatch {
+        static final long FAR_MS = 3000, HOLD_MS = 1000;
+        private long at = -1, atMs, before = -1, beforeMs, farSince = -1;
+
+        void seeked(long target, long now) {
+            before = Math.max(0, at);
+            beforeMs = atMs;
+            at = target;
+            atMs = now;
+            farSince = -1;
+        }
+
+        boolean read(long pos, long now) {
+            if (pos < 0) return false;
+            if (at < 0 || near(pos, at, now - atMs)) {
+                at = pos;
+                atMs = now;
+                before = farSince = -1;
+                return false;
+            }
+            if (before >= 0 && near(pos, before, now - beforeMs)) {
+                farSince = -1;
+                return false;
+            }
+            if (farSince < 0) farSince = now;
+            return now - farSince >= HOLD_MS;
+        }
+
+        private static boolean near(long pos, long from, long ms) {
+            return pos >= from - FAR_MS && pos <= from + ms * 1.5 + FAR_MS;
+        }
+    }
+
+    /** Whether the held player of the next song plays or still loads: it has data and its position moves on. */
     static final class LoadWatch {
         /** Standing still this long is loading (some streams move their position only every ~250 ms). */
         static final long STILL_MS = 700;
@@ -1671,10 +1753,15 @@ final class Engine {
             last = -1;
         }
 
-        /** Its position [pos] at [now] ms, mix second [mix]. True once when it plays after loading for LATE_MS or more. */
-        boolean read(long pos, long now, double mix) {
+        /** Its position [pos] and whether it [hasData] at [now] ms, mix second [mix]. True once when it plays after loading for LATE_MS or more. */
+        boolean read(long pos, boolean hasData, long now, double mix) {
             if (movedAt < 0) movedAt = now;
             if (pos < 0) return false;
+            if (!hasData) {
+                loading = true;
+                last = pos;
+                return false;
+            }
             boolean moved = last >= 0 && pos > last;
             last = pos;
             if (!moved) {
@@ -1946,6 +2033,7 @@ final class Engine {
         lastP = -1;
         alignLog.append(" seek ").append(target).append(" (lead ").append(lead).append(')');
         loadWatch.seeked();
+        seekWatch.seeked(target, now);
         // our own seek isn't the listener's Previous (restarted)
         lastInP = -1;
         restartWatchFrom = now + 1500;

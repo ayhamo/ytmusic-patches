@@ -15,8 +15,8 @@ public class PauseTest {
     /** Away from our Next, YT's pause is the listener's: the mix stops at once. */
     @Test
     public void aPauseAwayFromOurNextStopsAtOnce() {
-        assertTrue(Automix.listenersPause(Automix.NEXT_GRACE_MS, false, 0));
-        assertTrue(Automix.listenersPause(60_000, false, 0));
+        assertTrue(Automix.listenersPause(Automix.NEXT_GRACE_MS, false, false, 0));
+        assertTrue(Automix.listenersPause(60_000, false, false, 0));
     }
 
     /**
@@ -26,11 +26,19 @@ public class PauseTest {
      */
     @Test
     public void aPauseWhileTheNextSongLoadsStopsAtOnce() {
-        assertTrue(Automix.listenersPause(400, true, 0));
-        assertTrue(Automix.listenersPause(400, false, Automix.PAUSED_READS));
+        assertTrue(Automix.listenersPause(400, true, true, 0));
+        assertTrue(Automix.listenersPause(400, true, false, Automix.PAUSED_READS));
         // our own Next's pause: the session never reads paused over it (pair runs 2026-11-25)
-        assertFalse(Automix.listenersPause(400, false, 0));
-        assertFalse(Automix.listenersPause(400, false, Automix.PAUSED_READS - 1));
+        assertFalse(Automix.listenersPause(400, true, false, 0));
+        assertFalse(Automix.listenersPause(400, true, false, Automix.PAUSED_READS - 1));
+    }
+
+    /** A slow load can pause YT by itself long after our Next: only the listener's own signs count. */
+    @Test
+    public void aSlowLoadsOwnPauseIsNotTheListeners() {
+        assertFalse(Automix.listenersPause(9000, true, false, 0));
+        assertTrue(Automix.listenersPause(9000, true, true, 0));
+        assertTrue(Automix.listenersPause(9000, true, false, Automix.PAUSED_READS));
     }
 
     /** The checks run every PAUSE_CHECK_MS: a held pause is caught within about a quarter second. */

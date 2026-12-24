@@ -38,13 +38,13 @@ public class SlowNextSongTest {
     public void aPlayerPlaysOnceItsPositionMoves() {
         Engine.LoadWatch w = new Engine.LoadWatch();
         assertTrue(w.loading());
-        assertFalse(w.read(9000, 0, 1));
+        assertFalse(w.read(9000, true, 0, 1));
         assertTrue(w.loading());
-        assertFalse(w.read(9100, 100, 1.1));
+        assertFalse(w.read(9100, true, 100, 1.1));
         assertFalse(w.loading());
         // positions that move only every 250 ms still play
         for (long t = 100; t < 5000; t += 50) {
-            w.read(9100 + t / 250 * 250, t, t / 1000.0);
+            w.read(9100 + t / 250 * 250, true, t, t / 1000.0);
             assertFalse(w.loading());
         }
         assertEquals(NEVER, w.playsFrom, 0);
@@ -53,24 +53,83 @@ public class SlowNextSongTest {
     @Test
     public void aLateStartIsToldOnce() {
         Engine.LoadWatch w = new Engine.LoadWatch();
-        for (long t = 0; t <= 12000; t += 100) assertFalse(w.read(9000, t, t / 1000.0));
+        for (long t = 0; t <= 12000; t += 100) assertFalse(w.read(9000, true, t, t / 1000.0));
         assertTrue(w.loading());
-        assertTrue(w.read(9100, 12100, 12.1));
+        assertTrue(w.read(9100, true, 12100, 12.1));
         assertEquals(12.1, w.playsFrom, 0);
         assertFalse(w.loading());
-        assertFalse(w.read(9200, 12200, 12.2));
+        assertFalse(w.read(9200, true, 12200, 12.2));
     }
 
     @Test
     public void ourSeekIsNotPlaying() {
         Engine.LoadWatch w = new Engine.LoadWatch();
-        w.read(1000, 0, 0);
-        w.read(1100, 100, 0.1);
+        w.read(1000, true, 0, 0);
+        w.read(1100, true, 100, 0.1);
         w.seeked();
-        assertFalse(w.read(40000, 200, 0.2));
-        w.read(40000, 900, 0.9);
+        assertFalse(w.read(40000, true, 200, 0.2));
+        w.read(40000, true, 900, 0.9);
         assertTrue(w.loading());
-        assertTrue(w.read(40100, 1700, 1.7));
+        assertTrue(w.read(40100, true, 1700, 1.7));
         assertEquals(1.7, w.playsFrom, 0);
+    }
+
+    /** While it loads, a player can say it plays and its position can move with nothing to hear. */
+    @Test
+    public void withoutDataItLoadsWhateverItsPositionSays() {
+        Engine.LoadWatch w = new Engine.LoadWatch();
+        for (long t = 0; t <= 9000; t += 100) {
+            assertFalse(w.read(9000 + t, false, t, t / 1000.0));
+            assertTrue(w.loading());
+        }
+        assertFalse(w.read(18100, true, 9100, 9.1) && w.loading());
+        assertFalse(w.loading());
+        // it runs dry again: nothing to hand over to
+        w.read(18200, false, 9200, 9.2);
+        assertTrue(w.loading());
+    }
+
+    @Test
+    public void theListenersSeekIsSeenWhileItLoads() {
+        Engine.SeekWatch w = new Engine.SeekWatch();
+        w.read(0, 0);
+        w.seeked(9000, 100);
+        for (long t = 200; t < 8000; t += 100) assertFalse(w.read(9000, t));
+        boolean seen = false;
+        for (long t = 8000; t <= 9000; t += 100) seen |= w.read(95_000, t);
+        assertTrue(seen);
+    }
+
+    @Test
+    public void aSeekBackIsSeenWhileItPlays() {
+        Engine.SeekWatch w = new Engine.SeekWatch();
+        for (long t = 0; t < 8000; t += 100) assertFalse(w.read(20_000 + t, t));
+        assertFalse(w.read(2000, 8000));
+        assertTrue(w.read(3000, 9000));
+    }
+
+    @Test
+    public void ourOwnSeeksAreNotTheListeners() {
+        Engine.SeekWatch w = new Engine.SeekWatch();
+        for (long t = 0; t < 1000; t += 100) assertFalse(w.read(t, t));
+        w.seeked(40_000, 1000);
+        // it lands late, or never: still not the listener's
+        for (long t = 1000; t < 4000; t += 100) assertFalse(w.read(t, t));
+        for (long t = 4000; t < 9000; t += 100) assertFalse(w.read(40_000 + t - 4000, t));
+        // a stray reading for a moment isn't one either
+        assertFalse(w.read(90_000, 9000));
+        assertFalse(w.read(45_100, 9100));
+        assertFalse(w.read(90_000, 10_050));
+    }
+
+    @Test
+    public void theListenersPauseWhileItLoads() {
+        Engine.PauseWatch w = new Engine.PauseWatch();
+        // paused from our Next on: YT's own state, not the listener
+        for (long t = 0; t < 5000; t += 100) assertFalse(w.read(true, t));
+        assertFalse(w.read(false, 5000));
+        assertFalse(w.read(true, 5100));
+        assertFalse(w.read(true, 6000));
+        assertTrue(w.read(true, 6100));
     }
 }

@@ -547,6 +547,8 @@ public final class Planner {
         double[] drop = dropOf(next, tg, inSpan, uB);
         if (drop == null) return null;
         double mixIn = drop[0] - inSpan;
+        // (a beat of its own under the roll: with none, the thinning song leaves a hole before the drop)
+        if (!(bassMean(next, mixIn, drop[0]) >= TOOL_BEAT)) return null;
         // (the phone keeps a long song decoded at its head and tail only, with room to hand B over: undecoded's rule)
         if (!kept(next.durationSec, mixIn - 1, drop[0] + 3)) return null;
         double[][] sOut = sung != null ? sung.out : null, sIn = sung != null ? sung.in : null;

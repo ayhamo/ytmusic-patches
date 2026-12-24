@@ -55,7 +55,7 @@ public class BuildUpTest {
     }
 
     private static Analysis drop(double at, DoublePredicate sung) {
-        return song(t -> t < at ? -16 : -10, t -> t < at ? 0.1 : 0.6, sung);
+        return song(t -> t < at ? -16 : -10, t -> t < at ? 0.4 : 0.6, sung);
     }
 
     private static Analysis b() {

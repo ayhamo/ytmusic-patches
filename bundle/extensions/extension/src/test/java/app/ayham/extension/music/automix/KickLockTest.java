@@ -117,6 +117,17 @@ public class KickLockTest {
         assertEquals(10 + 16 * 0.6 / 0.94, m.in.trackAt(m.t0 + g.total), 1e-9);
     }
 
+    /** The weaker the match, the more it has to gain. */
+    @Test
+    public void whenTheKickLockMoves() {
+        assertTrue(KickLock.moves(0.5, 0.2));
+        assertTrue(KickLock.moves(0.488, 0.48));
+        assertTrue(KickLock.moves(0.35, 0.35));
+        assertFalse(KickLock.moves(0.45, 0.24));
+        assertFalse(KickLock.moves(0.34, 0.6));
+        assertFalse(KickLock.moves(0.9, 0.19));
+    }
+
     @Test
     public void keysOnV2Table() {
         assertEquals(1, Planner.keyRelationship(Planner.parsedKey("A minor"), Planner.parsedKey("a MINOR")), 0);

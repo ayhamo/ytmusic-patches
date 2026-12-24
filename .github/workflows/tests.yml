@@ -17,8 +17,9 @@ permissions:
   packages: read
 
 concurrency:
-  group: tests-${{ github.ref }}
-  cancel-in-progress: true
+  # (called by a release, the event is workflow_dispatch: a push must not cancel its tests)
+  group: tests-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name != 'workflow_dispatch' }}
 
 jobs:
   unit-tests:
@@ -36,7 +37,7 @@ jobs:
         working-directory: bundle
         env:
           GITHUB_ACTOR: ${{ github.actor }}
-          GITHUB_TOKEN: ${{ github.token }} # Morphe's Gradle plugin comes from GitHub Packages
+          GITHUB_TOKEN: ${{ github.token }} # Morphe's patcher comes from GitHub Packages
         run: |
           chmod +x gradlew
           ./gradlew :extensions:extension:testDebugUnitTest --no-daemon --console=plain

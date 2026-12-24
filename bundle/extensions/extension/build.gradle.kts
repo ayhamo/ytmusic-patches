@@ -29,7 +29,7 @@ configurations.configureEach {
 
 dependencies {
     // ONNX Runtime's Java API goes into the extension dex; its native libraries are
-    // added to the APK by the "Automix libraries" patch.
+    // added to the APK by the "Automix v2 libraries" patch.
     implementation("com.microsoft.onnxruntime:onnxruntime-android:1.32.0")
     testImplementation("junit:junit:4.13.2")
 }

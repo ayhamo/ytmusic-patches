@@ -19,7 +19,7 @@ if ($LASTEXITCODE -ne 0 -or -not $env:GITHUB_TOKEN) {
 $ErrorActionPreference = "Continue"
 try {
     docker run --rm -e GITHUB_ACTOR=ayhamo -e GITHUB_TOKEN `
-        -v "${root}\bundle:/src" -v "${work}\gradle-home:/gradle" -w /src `
+        -v "${root}:/src" -v "${work}\gradle-home:/gradle" -w /src/bundle `
         ytm-patches-tools sh -c "rm -f patches/build/libs/*.mpp && sh ./gradlew buildAndroid --no-daemon --console=plain -q"
     if ($LASTEXITCODE -ne 0) { throw "Gradle build failed" }
 } finally {

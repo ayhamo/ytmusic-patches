@@ -10,7 +10,7 @@
 param(
     [string]$Source = (Join-Path $PSScriptRoot "..\native"),
     [string]$Out = (Join-Path $PSScriptRoot "..\work\scratch\analysis-natives"),
-    [string]$Ort = "1.28.0"
+    [string]$Ort = "1.32.0"
 )
 $ErrorActionPreference = "Stop"
 New-Item -ItemType Directory -Force $Out | Out-Null

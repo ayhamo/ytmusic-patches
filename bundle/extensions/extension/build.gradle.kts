@@ -12,7 +12,11 @@ android {
     testOptions {
         unitTests.isReturnDefaultValues = true
         // the Spotify bench analyses several songs at once (scripts/spotify-bench.ps1 -Threads)
-        unitTests.all { it.maxHeapSize = System.getenv("TEST_HEAP") ?: "2g" }
+        unitTests.all {
+            it.maxHeapSize = System.getenv("TEST_HEAP") ?: "2g"
+            // ONNX Runtime reports its use to Microsoft otherwise (the app: Models.reportingOff)
+            it.environment("ORT_DISABLE_TELEMETRY", "1")
+        }
     }
 }
 
@@ -26,6 +30,6 @@ configurations.configureEach {
 dependencies {
     // ONNX Runtime's Java API goes into the extension dex; its native libraries are
     // added to the APK by the "Automix libraries" patch.
-    implementation("com.microsoft.onnxruntime:onnxruntime-android:1.28.0")
+    implementation("com.microsoft.onnxruntime:onnxruntime-android:1.32.0")
     testImplementation("junit:junit:4.13.2")
 }

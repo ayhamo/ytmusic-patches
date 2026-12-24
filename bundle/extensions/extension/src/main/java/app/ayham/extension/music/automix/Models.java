@@ -43,8 +43,27 @@ public final class Models {
         return app.ayham.extension.music.natives.MelSpectrogram.nativeResample(x, from, to);
     }
 
+    /**
+     * ONNX Runtime's official builds report their use to Microsoft unless this is set before the
+     * library loads. When it can't be set, the engine isn't loaded.
+     */
+    private static void reportingOff() {
+        try {
+            android.system.Os.setenv("ORT_DISABLE_TELEMETRY", "1", true);
+        } catch (android.system.ErrnoException e) {
+            throw new IllegalStateException("ONNX Runtime's usage reporting could not be switched off", e);
+        }
+    }
+
+    /** ONNX Runtime, with its usage reporting off. */
+    static OrtEnvironment ort() {
+        reportingOff();
+        return OrtEnvironment.getEnvironment();
+    }
+
     static synchronized void loadNative() {
         if (nativeLoaded) return;
+        reportingOff();
         System.loadLibrary("automix_analysis");
         System.loadLibrary("automix_loopmix");
         nativeLoaded = true;
@@ -71,7 +90,7 @@ public final class Models {
     private static OrtSession open(Context ctx, String name) throws Exception {
         // (the session keeps its own copy of the options: the native struct is freed here)
         try (OrtSession.SessionOptions o = new OrtSession.SessionOptions()) {
-            return OrtEnvironment.getEnvironment().createSession(file(ctx, name).getPath(), o);
+            return ort().createSession(file(ctx, name).getPath(), o);
         }
     }
 
@@ -82,7 +101,7 @@ public final class Models {
         float[] spec = MelSpectrogram.nativeCompute(MelSpectrogram.nativeResample(pcm, rate, melRate), melRate);
         int frames = spec.length / mels;
         if (frames <= 0) return null;
-        OrtEnvironment env = OrtEnvironment.getEnvironment();
+        OrtEnvironment env = ort();
         if (beat == null) beat = open(ctx, BEAT);
         float[] beatLogits = new float[frames], downLogits = new float[frames];
         final int chunk = 1500, border = 6, stride = chunk - 2 * border;
@@ -119,7 +138,7 @@ public final class Models {
             int frames = spec.length / (2 * bins);
             final int fixed = 960;
             if (frames <= 0 || frames > fixed) return null;
-            OrtEnvironment env = OrtEnvironment.getEnvironment();
+            OrtEnvironment env = ort();
             if (vocals == null) vocals = open(ctx, VOCALS);
             int bytes = 2 * bins * fixed * 4;
             if (vocalInput == null || vocalInput.capacity() != bytes) vocalInput = ByteBuffer.allocateDirect(bytes).order(ByteOrder.nativeOrder());

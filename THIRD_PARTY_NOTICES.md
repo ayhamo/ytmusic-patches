@@ -10,8 +10,9 @@ This project is licensed under the GPL-3.0 (`LICENSE`). It contains or is based 
 | Essentia | `EssentiaKey.java`, a Java port of its key finder; `spec/automix/analysis-cases.md` | AGPL-3.0 | https://github.com/MTG/essentia |
 | Beat This! (`final0`, int8 ONNX) | `beat_this_final0_q8.onnx` | MIT | https://github.com/CPJKU/beat_this |
 | Open-Unmix (`umxhq` vocals, int8 ONNX) | `vocals_umxhq_int8.onnx` | MIT | https://github.com/sigsep/open-unmix-pytorch |
-| ONNX Runtime | `libonnxruntime.so`, `libonnxruntime4j_jni.so` | MIT | https://github.com/microsoft/onnxruntime |
-| Signalsmith Stretch and Signalsmith Linear | inside `libautomix_loopmix.so` | MIT | https://github.com/Signalsmith-Audio/signalsmith-stretch, https://github.com/Signalsmith-Audio/linear |
+| ONNX Runtime 1.32.0 | `libonnxruntime.so`, `libonnxruntime4j_jni.so` | MIT | https://github.com/microsoft/onnxruntime |
+| Microsoft 1DS telemetry client, part of ONNX Runtime's official build and switched off here (`Models.java`) | inside `libonnxruntime.so` | Apache-2.0 (`LICENSES/Apache-2.0.txt`) | https://github.com/microsoft/cpp_client_telemetry |
+| Signalsmith Stretch 1.4.0 and Signalsmith Linear 0.6.6 | inside `libautomix_loopmix.so` | MIT | https://github.com/Signalsmith-Audio/signalsmith-stretch, https://github.com/Signalsmith-Audio/linear |
 
 Parts are based on [Prism](https://github.com/Yigder/Prism), GPL-3.0.
 

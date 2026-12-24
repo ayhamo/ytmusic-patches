@@ -95,7 +95,7 @@ Added in this project (licence texts in [`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_N
 
 - [Metrolist](https://github.com/MetrolistGroup/Metrolist) (GPL-3.0): animated covers, blurred full-screen art and canvas lookup
 - [AutoMix](https://github.com/heydavidf/automix) by heydavidf (AGPL-3.0): the base of Automix
-- Song analysis: [Beat This!](https://github.com/CPJKU/beat_this), [Open-Unmix](https://github.com/sigsep/open-unmix-pytorch) and [ONNX Runtime](https://github.com/microsoft/onnxruntime) (MIT), [Essentia](https://github.com/MTG/essentia) (AGPL-3.0)
+- Song analysis: [Beat This!](https://github.com/CPJKU/beat_this) and [ONNX Runtime](https://github.com/microsoft/onnxruntime) (MIT), [FireRedVAD](https://github.com/FireRedTeam/FireRedVAD) (Apache-2.0), [Essentia](https://github.com/MTG/essentia) (AGPL-3.0)
 - [Signalsmith Stretch](https://github.com/Signalsmith-Audio/signalsmith-stretch) (MIT)
 
 ## License

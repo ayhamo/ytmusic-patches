@@ -13,12 +13,17 @@ import java.util.Map;
  */
 public final class Analysis {
     /**
-     * Bumped whenever the analysis changes: a saved one of another version is redone. ayham.5
-     * (2026-12-09, analysis-cases.md "A beat window kept"): an ayham.4 one is kept unless a beat window
-     * of it came out empty, which ayham.5 may fill ({@link #keptOld}).
+     * Bumped whenever the analysis changes: a saved one of another version is redone. ayham.6
+     * (2026-12-24, the new singing model): only the vocals of an ayham.5 one are redone, and of an
+     * ayham.4 one with its beat windows ({@link #vocalsOld}).
      */
-    public static final String VERSION = "ayham.5";
-    static final String OLD_VERSION = "ayham.4";
+    public static final String VERSION = "ayham.6";
+    static final String VERSION5 = "ayham.5", OLD_VERSION = "ayham.4";
+
+    /** An analysis of ours that is right but for its vocals (the model before FireRedVAD). */
+    static boolean vocalsOld(Analysis a) {
+        return VERSION5.equals(a.analysisVersion) || keptOld(a);
+    }
 
     /** analysis-cases.md "A beat window kept" rule 3: an ayham.4 analysis with both beat windows. */
     static boolean keptOld(Analysis a) {
@@ -60,6 +65,8 @@ public final class Analysis {
     /** Set when the grids, beat tracks, key and vocal mask came from Apple Music's analysis (apple-analysis.md 5.7). */
     public AppleRef appleAnalysis;
     public String analysisVersion = VERSION;
+    /** The singing model failed: used as it is, never saved, so the song's vocals are tried again (not in the file). */
+    boolean vocalsMissing;
 
     /** The Apple song id, the offset (YouTube time = Apple time + offsetSec) and the check's step that found it. */
     public static final class AppleRef {

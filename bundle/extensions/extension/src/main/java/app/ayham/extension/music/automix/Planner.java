@@ -1210,7 +1210,7 @@ public final class Planner {
         boolean introShort = mixIn < toGrid.downbeatSec - 1e-6;
         if (mixIn < toGrid.downbeatSec) mixIn = toGrid.downbeatSec;
 
-        String vocalsBy = null;
+        String vocalsBy = (sung.out != null ? "lyrics" : "mask") + "/" + (sung.in != null ? "lyrics" : "mask");
         double djClash = 0;
         MixOverride.Resolved wIn = pick != null ? MixOverride.resolveWindow(pick.in, toGrid) : null;
         if (wIn != null) {
@@ -1226,7 +1226,6 @@ public final class Planner {
         } else if (wIn == null && wOut == null) {
             mixIn = capIncomingSkip(next, toGrid, mixIn);
             djClash = or0(vocalOverlap(cur, next, mixOut, outSpan, mixIn, inPerOut, sung));
-            vocalsBy = (sung.out != null ? "lyrics" : "mask") + "/" + (sung.in != null ? "lyrics" : "mask");
         }
         // v2: the bass changes hands on a bar where the playing song isn't mid-line
         Swap swap = effBars >= 2 ? vocalSafeSwap(cur, mixOut, outSpan, effBars, sung.out) : null;
@@ -1238,11 +1237,10 @@ public final class Planner {
         if (forced) {
             if (wIn != null || wOut != null) djClash = or0(vocalOverlap(cur, next, mixOut, outSpan, mixIn, inPerOut, sung));
             if (djClash > V2_CLASH_MAX) warnings.add("both sing over " + Math.round(djClash * 100) + "% of the window");
-            if (introShort && wIn == null && spot == null) warnings.add("no intro in the next song to blend over");
         }
         if (!forced && spot == null && (search || djClash > V2_CLASH_MAX)) {
-            String why = introShort ? "no intro in the next song to blend over" : djClash > V2_CLASH_MAX ? "both would sing " + Math.round(djClash * 100) + "% of a blend"
-                    : "no spot for a blend";
+            String why = djClash > V2_CLASH_MAX ? "both would sing " + Math.round(djClash * 100) + "% of a blend"
+                    : "no clean spot for a blend";
             String avoid = s.noHistory ? null : avoidedMove();   // an effect heard twice running isn't picked a third time
             // a drop-in plays at the user's length when one was picked
             int dBars = s.userBars ? effBars : DROP_IN_BARS;
@@ -1339,7 +1337,6 @@ public final class Planner {
         p.vocalsBy = vocalsBy;
         p.spot = spot;
         p.keyClash = keyClash;
-        p.anchor = anchor;
         // every blend carries its glide
         p.glide = glide != null ? new Glide(glideQ, effBars * 4, fromGrid.beatSec) : null;
         p.subBassContrast = contrast;

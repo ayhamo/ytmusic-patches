@@ -215,6 +215,35 @@ public class AddonClientTest {
         assertEquals(Arrays.asList(500L, 1000L), sleeps);   // 500 ms << attempt without Retry-After
     }
 
+    /** §5: a wait over 8 s is not sat out: it fails at once, nothing is sent until it is over, and that is no fault. */
+    @Test
+    public void aLongRetryAfterFailsAtOnceAndIsKept() {
+        final int[] n = {0};
+        addon("long", "search", (k, id, q) -> ++n[0] == 1 ? json(429, "{}", "30") : json(200, tracks(row("a", ""))));
+        AddonClient c = client();
+        Protocol.Manifest man = c.manifest(base("long"));
+        AddonClient.Addon a = new AddonClient.Addon(base("long"));
+        for (String kind : new String[]{"down", "limit", "limit"}) {
+            try {
+                c.search(a, song(), "q", man);
+                throw new AssertionError("answered");
+            } catch (AddonError e) {
+                assertEquals(kind, e.kind);
+            }
+        }
+        assertEquals(1, hitsOf("long", "search").size());
+        assertEquals(Collections.emptyList(), sleeps);
+    }
+
+    @Test
+    public void retryAfterIsSecondsOrADate() {
+        assertEquals(1.5, AddonClient.retryAfterSec("1.5", 0), 0);
+        assertEquals(20, AddonClient.retryAfterSec("Thu, 01 Jan 1970 00:01:00 GMT", 40_000), 0);
+        assertEquals(0, AddonClient.retryAfterSec("Thu, 01 Jan 1970 00:00:10 GMT", 40_000), 0);
+        assertNull(AddonClient.retryAfterSec("soon", 0));
+        assertNull(AddonClient.retryAfterSec(null, 0));
+    }
+
     @Test
     public void statusKinds() {
         addon("e404", "search", (k, id, q) -> json(404, "{}"));

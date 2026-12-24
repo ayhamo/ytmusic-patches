@@ -186,6 +186,8 @@ public final class AddonClient {
     static final long TTL_MANIFEST = 10 * 60_000L, TTL_SEARCH = 10 * 60_000L, TTL_STREAM = 5 * 60_000L;
     static final int CACHE_MAX = 128;
     static final int RETRIES_429 = 2;
+    /** A 429's wait (Retry-After) is kept to, 60 s at most; one over 8 s isn't sat out here, so another source is tried. */
+    static final long WAIT_429_MAX_MS = 60_000, SIT_OUT_MS = 8000;
     // health: this many failures in a row (not misses) put an addon to rest, 2 min doubling to 30 min
     static final int FAILS_TO_REST = 3;
     static final long REST_MS = 2 * 60_000L, REST_MAX_MS = 30 * 60_000L;
@@ -271,6 +273,7 @@ public final class AddonClient {
                 quiet = quietUntil.get(base);
             }
             long wait = (quiet != null ? quiet : 0) - now();
+            if (wait > SIT_OUT_MS) throw new AddonError("limit", "rate limited, free in " + (wait + 999) / 1000 + " s");
             if (wait > 0) sleep(wait);
             Response r;
             try {
@@ -283,12 +286,14 @@ public final class AddonClient {
                 throw new AddonError("down", "network: " + (e.getMessage() != null ? e.getMessage() : e.toString()));
             }
             if (r.status == 429) {
-                Double ra = Js.num(r.headers.get("retry-after"));
-                double ms = Math.min(8000, Math.max(500, ra != null ? ra * 1000 : 500 << attempt));
+                Double ra = retryAfterSec(r.headers.get("retry-after"), now());
+                double ms = Math.min(WAIT_429_MAX_MS, Math.max(500, ra != null ? ra * 1000 : 500 << attempt));
                 synchronized (this) {
-                    quietUntil.put(base, now() + (long) ms);
+                    // (a shorter wait, answered to a request sent earlier, never ends a longer one)
+                    Long before = quietUntil.get(base);
+                    quietUntil.put(base, Math.max(before != null ? before : 0, now() + (long) ms));
                 }
-                if (!retry429 || attempt >= RETRIES_429) throw new AddonError("down", "rate limited (429)", 429, ra);
+                if (!retry429 || attempt >= RETRIES_429 || ms > SIT_OUT_MS) throw new AddonError("down", "rate limited (429)", 429, ra);
                 continue;
             }
             if (r.status == 404) throw new AddonError(manifest ? "error" : "miss", "not found (404)", 404, null);
@@ -310,6 +315,18 @@ public final class AddonClient {
             } catch (RuntimeException e) {
                 throw new AddonError("error", "not JSON", r.status, null);
             }
+        }
+    }
+
+    /** Retry-After: seconds, or an HTTP date as seconds from [now]; null when it says neither. */
+    static Double retryAfterSec(String v, long now) {
+        String s = v == null ? "" : v.trim();
+        if (s.matches("\\d+(\\.\\d+)?")) return Double.valueOf(s);
+        try {
+            java.text.SimpleDateFormat f = new java.text.SimpleDateFormat("EEE, dd MMM yyyy HH:mm:ss zzz", java.util.Locale.US);
+            return Math.max(0, (f.parse(s).getTime() - now) / 1000.0);
+        } catch (java.text.ParseException notADate) {
+            return null;
         }
     }
 
@@ -455,6 +472,10 @@ public final class AddonClient {
             // §4: a 200 with a blank url or an error falls back to the row's streamURL, as a 404 does
             if (s.miss != null && row.streamURL != null && noUrl(j)) s = fromRow(row, atmos);
         } catch (AddonError e) {
+            if ("limit".equals(e.kind)) {   // never sent: the addon's own wait still runs
+                limits.notSent(base);
+                throw e;
+            }
             if (e.status != null && e.status == 429) {
                 int perMinute = limits.rateLimited(base, e.retryAfterSec);
                 throw new AddonError("limit", "stream limit (429), " + perMinute + "/min from now on");
@@ -572,6 +593,10 @@ public final class AddonClient {
 
     private void failed(String base, String host, RuntimeException e, long t0, List<Tried> tried) {
         String kind = e instanceof AddonError ? ((AddonError) e).kind : "error";
+        if ("limit".equals(kind)) {   // not asked: not a fault
+            tried.add(new Tried(host, null, e.getMessage(), null));
+            return;
+        }
         String why = Protocol.scrub(e.getMessage() != null ? e.getMessage() : e.toString());
         note(base, "miss".equals(kind) ? null : Boolean.FALSE, why, now() - t0);
         tried.add(new Tried(host, null, why, null));
@@ -672,10 +697,6 @@ public final class AddonClient {
                     return o;
                 }
             } catch (AddonError e) {
-                if ("limit".equals(e.kind)) {   // not a fault
-                    tried.add(new Tried(addon.host, null, e.getMessage(), null));
-                    continue;
-                }
                 failed(addon.base, addon.host, e, t0, tried);
             } catch (RuntimeException e) {
                 failed(addon.base, addon.host, e, t0, tried);
@@ -897,8 +918,7 @@ public final class AddonClient {
                         }
                     }
                 } catch (AddonError e) {
-                    if ("limit".equals(e.kind)) lane.tried.add(new Tried(f.addon.host, null, e.getMessage(), null));
-                    else failed(f.addon.base, f.addon.host, e, t0, lane.tried);
+                    failed(f.addon.base, f.addon.host, e, t0, lane.tried);
                 } catch (RuntimeException e) {
                     failed(f.addon.base, f.addon.host, e, t0, lane.tried);
                 }

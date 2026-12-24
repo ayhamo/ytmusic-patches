@@ -97,7 +97,7 @@ public final class Automix {
         started = true;
         main.postDelayed(Automix::tick, 2000);
         AddonDirect.start(app);
-        SungLyrics.defaultToPcOrder(app);
+        SungLyrics.setDefaultOrder(app);
         Log.i(TAG, "automix ready (" + (enabled() ? "on" : "off") + ")");
     }
 

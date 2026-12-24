@@ -69,15 +69,9 @@ public final class Automix {
         return app != null && prefs(app).getBoolean(KEY_APPLE, true);
     }
 
-    /** The engine every feature plans with: Automix v2 (Planner version 3). Best Mix reads it too. */
-    static final int ENGINE = 3;
-
     static Planner.Settings settings() {
         SharedPreferences p = prefs(app);
         Planner.Settings s = new Planner.Settings();
-        // Automix v2 only (the user, 2026-12-22), whatever was saved. It checks keys itself, so Classic's
-        // key-clash option is off. Versions 1 and 2 stay in the planner: the spec's cases plan with them.
-        s.version = ENGINE;
         String bars = p.getString(KEY_BARS, "auto");
         try {
             s.bars = "auto".equals(bars) ? 0 : Integer.parseInt(bars);
@@ -675,7 +669,7 @@ public final class Automix {
         String state = "idle"; // idle | building | armed | mixing | done | off
         Planner.Plan plan;
         String shown;
-        /** Automix v2: why the loop mix or the blend plays (loopOrBlend), or null. */
+        /** Why the loop mix or the blend plays (choiceWhy), or null. */
         String choice;
         double takeover;
         /** The song's length when planned (a skip changes it before the queue is read again). */
@@ -875,32 +869,29 @@ public final class Automix {
         MixOverride pick = ov != null && !ov.loop() ? ov : null;
         // a talking or silent end (SponsorBlock) is no part of the song: the mix comes before it
         double ends = songEnd(id, dur, ov);
-        Planner.Plan usual = Planner.plan(s, id, next, from, to, ends, pos, pos + EARLIEST_LEAD, sung, pick, sOut, sIn);
+        long planning = SystemClock.elapsedRealtime();
+        Planner.Plan p = Planner.plan(s, id, next, from, to, ends, pos, pos + EARLIEST_LEAD, sung, pick, sOut, sIn);
+        planning = SystemClock.elapsedRealtime() - planning;
         // a pair is looked at again when its lyrics arrive
         String pair = id + ">" + next + "|" + (sung.out != null ? "L" : "m") + (sung.in != null ? "L" : "m");
         if (!noLoop && next != null && from != null && to != null && !lyricsWait && (!pair.equals(loopKey)
-                || (loopState.equals("missing") && SystemClock.elapsedRealtime() >= loopRetryAt))) prepareLoop(s.version, id, next, from, to, pos, loopSung(id, next, from, to), pair);
+                || (loopState.equals("missing") && SystemClock.elapsedRealtime() >= loopRetryAt))) prepareLoop(id, next, from, to, pos, loopSung(id, next, from, to), pair);
         boolean loopPending = !noLoop && (lyricsWait || pair.equals(loopKey) && (loopState.equals("loading") || loopState.equals("missing")));
         Planner.LoopPlan lp = !noLoop && pair.equals(loopKey) && loopState.equals("ready") ? loopPlan : null;
         amx.loopPending = loopPending;
         amx.noLoopWhy = noLoopWhy(noLoop, pair.equals(loopKey) ? loopState : null);
-        // Automix v2: the loop mix plays only when it scores over the blend (automix.js loopOrBlend)
-        Planner.Choice choice = lp != null && ov != null && ov.loop() ? Planner.Choice.picked(lp.none == null) : Planner.loopOrBlend(s.version, usual, lp);
-        // Automix v2, Auto's blend and not the loop mix (decided on the usual blend's numbers): the curator
-        // blend (analysis-cases.md "The curator blend"; the planner falls back to the usual blend where it doesn't fit)
-        Planner.Plan curator = s.version == 3 && "blend".equals(usual.style) && usual.shape == null && !loopPending && !(lp != null && choice.loop)
-                ? Planner.plan(s, id, next, from, to, ends, pos, pos + EARLIEST_LEAD, sung, pick, sOut, sIn, true) : null;
-        Planner.Plan p = curator != null && curator.curator ? curator : usual;
+        // the loop mix plays whenever it found its bars
+        boolean loopFound = lp != null && lp.none == null;
         morphesFade(p, dur, morpheFadeSec());
-        boolean loop = lp != null && choice.loop && lp.out.loopStart > pos + EARLIEST_LEAD;
-        amx.choice = lp != null ? choiceWhy(choice, loop, lp.out.loopStart) : null;
+        boolean loop = loopFound && lp.out.loopStart > pos + EARLIEST_LEAD;
+        amx.choice = loopFound ? choiceWhy(ov != null && ov.loop(), loop, lp.out.loopStart) : null;
         double takeover = loop ? lp.out.loopStart : p.mixOutTrackTime - Mix.HAND_LEAD * Mix.leadRate(p) - (p.style.equals("blend") ? p.rampSongSec : 0);
         String shown = (loop ? lp.toString() : p.toString()) + (amx.choice != null ? " [" + amx.choice + "]" : "");
         if (!shown.equals(amx.shown)) {
             amx.shown = shown;
             String waiting = from == null && Analyzer.busy(id) ? " (analysing this song)" : next != null && to == null && Analyzer.busy(next) ? " (analysing the next song)" : "";
-            Log.i(TAG, String.format(Locale.US, "plan at %.1f s of %s (v%d, bars %s): %s%s", pos, id, s.version,
-                    s.bars == 0 ? "auto" : String.valueOf(s.bars), shown, waiting));
+            Log.i(TAG, String.format(Locale.US, "plan at %.1f s of %s (bars %s, %d ms): %s%s", pos, id,
+                    s.bars == 0 ? "auto" : String.valueOf(s.bars), planning, shown, waiting));
         }
         amx.plan = p;
         amx.loop = loop ? lp : null;
@@ -923,7 +914,7 @@ public final class Automix {
             Mix mix;
             Engine built;
             try {
-                mix = loop ? Mix.loop(lp, id, inId, dur) : Mix.blend(s.version == 3 ? kickLocked(p, id, inId) : p, id, inId, dur);
+                mix = loop ? Mix.loop(lp, id, inId, dur) : Mix.blend(kickLocked(p, id, inId), id, inId, dur);
                 built = Engine.build(app, mix, listener);
             } catch (Throwable t) {
                 Log.w(TAG, "mix build failed", t);
@@ -1148,15 +1139,12 @@ public final class Automix {
     }
 
     /**
-     * Why the loop mix or the blend plays, as the overview's note shows it. The loop mix chosen but its
-     * loop already too close (or passed) from where the song stands plays the blend: its note says so,
-     * not the loop-vs-blend scores that chose the loop (after ■ in Vaina Loca's loop mix, phone,
-     * 2026-11-29: "Blend: loop 0.2403 vs blend 0.1705 (the blend needs 0.02 more)").
+     * Why the loop mix or the blend plays, as the overview's note shows it: the loop mix picked for
+     * these two, or found but its loop too close (or passed) from where the song stands; else null.
      */
-    static String choiceWhy(Planner.Choice choice, boolean loopPlays, double loopStart) {
-        if (choice.loop && !loopPlays)
-            return String.format(Locale.US, "the loop mix starts at %.1f s, too soon from here", loopStart);
-        return choice.why;
+    static String choiceWhy(boolean picked, boolean loopPlays, double loopStart) {
+        if (!loopPlays) return String.format(Locale.US, "the loop mix starts at %.1f s, too soon from here", loopStart);
+        return picked ? "Loop picked for these two" : null;
     }
 
     /** The longest the overview's ■ waits for YT's session to read paused before it stops the mix. */
@@ -1826,7 +1814,7 @@ public final class Automix {
         }
     }
 
-    private static void prepareLoop(int version, String id, String next, Analysis from, Analysis to, double pos, Planner.Sung sung, String key) {
+    private static void prepareLoop(String id, String next, Analysis from, Analysis to, double pos, Planner.Sung sung, String key) {
         loopKey = key;
         loopState = "loading";
         loopPlan = null;
@@ -1850,7 +1838,7 @@ public final class Automix {
                     } else {
                         Log.i(TAG, "sung parts from " + (sung.out != null ? "synced lyrics" : "the vocal mask") + " (playing song) and "
                                 + (sung.in != null ? "synced lyrics" : "the vocal mask") + " (next song)");
-                        plan = Planner.planLoopMix(version, cur, outAudio, to, inAudio, pos + Planner.LOOP_SETUP_SEC, sung);
+                        plan = Planner.planLoopMix(cur, outAudio, to, inAudio, pos + Planner.LOOP_SETUP_SEC, sung);
                         if (plan == null || plan.none != null) {
                             Log.i(TAG, "no loop mix for this pair: " + (plan == null ? "no beat grid to loop on" : plan.none));
                             if (plan != null && plan.none.contains("opening of the next song")) Log.i(TAG, Planner.openingWhy(to, inAudio, sung.in));

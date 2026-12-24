@@ -31,7 +31,7 @@ public final class BestMix {
     /** Rule 4: a song after another copy of itself (the same video twice, or the playing song again). */
     static final double SAME_SONG = 1000;
     /** Rule 6: the planner's answers as costs. */
-    static final double CLEAN = 0, WARNED = 4, BRIDGE = 8, FADE = 12, HANDOFF = 20, FAILED = 40;
+    static final double CLEAN = 0, WARNED = 4, LADDER = 4, BRIDGE = 8, FADE = 12, HANDOFF = 20, FAILED = 40;
     static final double VOCAL_SUNG = 0.25, MIN_VOCAL_COVER_SEC = 10;
     /** Rule 6: the Spotify bench's playhead and earliest (spotify-benchmark.md rule 5). */
     static final double PLAN_POS = 30, PLAN_EARLIEST = 34.5;
@@ -342,18 +342,18 @@ public final class BestMix {
         if (p.bridge) return BRIDGE;
         // v2's mixes for pairs it can't beatmatch: not on the beat, whatever their style says
         if ("crossfade".equals(p.style) || "filter".equals(p.style) || "echo".equals(p.shape)) return FADE;
+        if (p.shape != null) return LADDER;   // a drop-in or a muffle: no spot for a blend
         if ("blend".equals(p.style)) return p.warnings != null && !p.warnings.isEmpty() ? WARNED : CLEAN;
         return HANDOFF;
     }
 
     /**
-     * Rule 6's settings: Auto on Automix v2, the engine the mixes play on (Classic until 2026-12-22,
-     * which beat-matches pairs v2 refuses), not the user's blend length, and without the mixes heard
+     * Rule 6's settings: Auto on Automix v2, the engine the mixes play on,
+     * not the user's blend length, and without the mixes heard
      * lately, so a queue scores the same on every press.
      */
     static Planner.Settings planSettings() {
         Planner.Settings s = new Planner.Settings();
-        s.version = Automix.ENGINE;
         s.noHistory = true;
         return s;
     }

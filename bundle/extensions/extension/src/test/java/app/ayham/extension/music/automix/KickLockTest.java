@@ -99,8 +99,6 @@ public class KickLockTest {
     @Test
     public void glideBlendOnBothDecks() {
         Planner.Plan p = blend(0.6);
-        p.v2 = true;
-        p.v3 = true;
         p.bars = 4;
         p.bpm = 100;
         p.glide = new Planner.Glide(0.94, 16, 0.6);

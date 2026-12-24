@@ -27,7 +27,6 @@ public class EffectBeforeHandoverTest {
 
     private static Planner.Settings v2() {
         Planner.Settings s = new Planner.Settings();
-        s.version = 3;
         return s;
     }
 
@@ -50,7 +49,7 @@ public class EffectBeforeHandoverTest {
 
     @Test
     public void slowerByElevenPercentGlidesToo() {
-        // Classic's -10% no longer applies to v2: the glide slows a song only at its quiet end
+        // the glide slows a song only at its quiet end
         Planner.Plan p = plan(PlannerTest.song("a", 133, 200, 0.9), PlannerTest.song("b", 120, 180, 0.9));
         assertEquals("blend", p.style);
         assertNotNull(p.glide);
@@ -65,21 +64,35 @@ public class EffectBeforeHandoverTest {
         assertEquals("next song has no beat grid: a filter mix (no beat match)", p.reason);
     }
 
+    /** Sub-bass styles apart no longer refuse a blend (versions.md "One search for the blend"). */
     @Test
-    public void subBassClashEchoesOutBeforeTheHandover() {
+    public void subBassClashStillBlends() {
         Analysis a = PlannerTest.song("a", 120, 200, 0.9), b = PlannerTest.song("b", 120, 180, 0.9);
         a.subBassRatio = 0.2;
         b.subBassRatio = 1.2;
         Planner.Plan p = plan(a, b);
+        assertEquals(p.toString(), "blend", p.style);
+        assertNull(p.toString(), p.shape);
+        assertEquals(4, p.bars);
+    }
+
+    @Test
+    public void anEchoOutBeforeTheHandover() {
+        Planner.Plan p = ladder();
         assertEquals("echo", p.shape);
         // (the last bar whose 8 beats of echo still fit before the song's end)
-        assertEquals("different sub-bass styles (1.00 apart): an echo out (2 bars earlier, off a sung beat)", p.reason);
+        assertEquals("no blend: an echo out (2 bars earlier, off a sung beat)", p.reason);
         // an echo out the last two times: the hand-over, saying why
         Planner.heard("echo");
         Planner.heard("echo");
-        Planner.Plan h = plan(a, b);
+        Planner.Plan h = ladder();
         assertTrue(h.handoff);
-        assertTrue(h.reason, h.reason.startsWith("different sub-bass styles (1.00 apart), and no echo out fits"));
+        assertTrue(h.reason, h.reason.startsWith("no blend, and no echo out fits"));
+    }
+
+    private static Planner.Plan ladder() {
+        Analysis a = Planner.asOutgoing(PlannerTest.song("a", 120, 200, 0.9)), b = PlannerTest.song("b", 120, 180, 0.9);
+        return Planner.echoOrHandoff(new Planner.Settings(), a, b, Planner.gridOf(a), Planner.gridOf(b), 60, 60 + PlannerTest.EARLIEST_LEAD, "no blend", new Planner.Sung(), false);
     }
 
     /** The vocal mask over [from, to) at 10 fps, sung (0.9) over [sungFrom, sungTo). */

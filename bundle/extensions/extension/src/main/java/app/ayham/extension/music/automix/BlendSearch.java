@@ -1,0 +1,190 @@
+package app.ayham.extension.music.automix;
+
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+
+/**
+ * Where a blend sits that nobody placed (versions.md "One search for the blend"): every exit of the playing
+ * song, entry of the next one and length, scored together. The result is kept per pair, so a tick
+ * only looks through a sorted list.
+ */
+final class BlendSearch {
+    private BlendSearch() {
+    }
+
+    /** One place for a blend, on the playing song's end grid and the next song's grid. */
+    static final class Spot {
+        final int bars;
+        final double mixOut, mixIn, clash, gap, score;
+
+        Spot(int bars, double mixOut, double mixIn, double clash, double gap, double score) {
+            this.bars = bars;
+            this.mixOut = mixOut;
+            this.mixIn = mixIn;
+            this.clash = clash;
+            this.gap = gap;
+            this.score = score;
+        }
+
+        @Override
+        public String toString() {
+            return String.format(java.util.Locale.US, "score %.2f, both sing %d%%, %.1f s without bass", score, Math.round(clash * 100), gap);
+        }
+    }
+
+    static final int[] LENGTHS = {16, 8, 4};
+    /** What each of LENGTHS is worth: as usual, both songs calm there (or a long intro), keys or sub-bass styles clashing. */
+    private static final double[] USUAL = {0.6, 1.2, 0.7}, CALM = {1.2, 1.2, 0.6}, CLASHING = {0, 0.6, 0.8};
+    private static final double MAX_SEC = 34, MAX_LOST_SEC = 24, MAX_IN_SEC = 60, PAST_END_SEC = 0.25;
+    private static final double SECTION_START = 0.6, SECTION_END = 0.4, ON_FULL_ENERGY = 0.4, ON_FIRST_DOWNBEAT = 0.3;
+    private static final double BOTH_SING = 5, NO_BASS = 0.2, NO_BASS_FREE_SEC = 2, AFTER_SEC = 8, BASS = 0.3;
+    private static final double LOST = 0.03, LOST_FREE_SEC = 6, SKIPPED = 0.03, SKIPPED_FREE_SEC = 16, FAR = 0.1, FAR_SEC = 30, CUT_VOICE = 0.3;
+    private static final double STEP = 0.1;
+
+    static final Planner.Memo<List<Spot>> KEPT = new Planner.Memo<>();
+
+    /** Both songs have the curves the search reads. */
+    static boolean canRun(Analysis cur, Analysis next) {
+        return has(cur.loudnessCurve) && has(next.loudnessCurve) && has(cur.bassCurve) && has(next.bassCurve);
+    }
+
+    private static boolean has(Analysis.Curve c) {
+        return c != null && c.values != null && c.values.length > 0;
+    }
+
+    /**
+     * The best place starting at [lo] or later, or null. [bars]: the one length allowed (the
+     * user's, or a picked preset's), else 0.
+     * [clashing]: the keys or the sub-bass styles clash. [inPerOut]: the next song's seconds per
+     * second of the playing one.
+     */
+    static Spot best(Analysis cur, Analysis next, Planner.Grid g, Planner.Grid tg, double inPerOut, double lo, boolean clashing, int bars, Planner.Sung sung) {
+        List<Object> key = Arrays.asList(cur.loudnessCurve, cur.bassCurve, cur.vocals, cur.durationSec, cur.contentEndSec, cur.gridConfidence,
+                next.loudnessCurve, next.bassCurve, next.vocals, next.durationSec, next.introEndSec, next.gridConfidence,
+                g.downbeatSec, g.barSec, tg.downbeatSec, tg.barSec, inPerOut, clashing, bars, new Planner.Deep(sung.out), new Planner.Deep(sung.in));
+        List<Spot> spots = KEPT.get(key);
+        if (spots == null) KEPT.put(key, spots = search(cur, next, g, tg, inPerOut, clashing, bars, sung));
+        for (Spot s : spots) if (s.mixOut >= lo) return s;
+        return null;
+    }
+
+    private static List<Spot> search(Analysis cur, Analysis next, Planner.Grid g, Planner.Grid tg, double inPerOut, boolean clashing, int set, Planner.Sung sung) {
+        List<Spot> spots = new ArrayList<>();
+        double level = Planner.usualLevel(cur);
+        if (!(level > 0)) return spots;
+        double dur = cur.durationSec, end = Planner.audibleEnd(cur, level), cap = Math.min(next.durationSec * Planner.MAX_IN_SKIP, MAX_IN_SEC);
+        Song a = new Song(cur, sung.out, dur), b = new Song(next, sung.in, Math.min(next.durationSec, cap + 90));
+        double first = tg.downbeatSec, full = Planner.fullEnergyPhrase(next, tg);
+        double window = Planner.ENERGY_WINDOW_BEATS * g.beatSec;
+        boolean calm = Planner.energyShare(cur, dur - g.barSec - window, dur - g.barSec) < Planner.CALM_ENERGY
+                && Planner.energyShare(next, first, first + window) < Planner.CALM_ENERGY
+                || Planner.or0(next.introEndSec) - first >= Planner.LONG_INTRO_BARS * tg.barSec;
+        double[] worth = clashing ? CLASHING : calm ? CALM : USUAL;
+        int grid = Planner.effectiveBlendBars(Integer.MAX_VALUE, cur.gridConfidence, next.gridConfidence);
+        int[] lengths = set > 0 ? new int[]{Math.min(set, grid)} : LENGTHS;
+        Map<Long, Double> sections = new java.util.HashMap<>();
+        for (int l = 0; l < lengths.length; l++) {
+            int bars = lengths[l];
+            double span = bars * g.barSec;
+            // (a length the user set is only bound by the songs' ends)
+            if (set <= 0 && (bars > grid || span > MAX_SEC || span > next.durationSec * Planner.MAX_NEXT_SHARE)) continue;
+            Map<Double, Double> entries = new LinkedHashMap<>();
+            double landing = full - span * inPerOut;
+            entry(entries, landing, ON_FULL_ENERGY, first, cap);
+            entry(entries, first, ON_FIRST_DOWNBEAT, first, cap);
+            for (int j : new int[]{-8, -4, 4, 8}) {
+                entry(entries, landing + j * tg.barSec, 0, first, cap);
+                entry(entries, first + Math.abs(j) * tg.barSec, 0, first, cap);
+            }
+            double last = g.downbeatSec + Math.floor((Math.min(end + PAST_END_SEC, dur - 0.3) - span - g.downbeatSec) / g.barSec) * g.barSec;
+            for (double out = last; out >= dur / 2 && end - out - span <= MAX_LOST_SEC; out -= g.barSec) {
+                double exit = (set > 0 ? 0 : worth[l]) + SECTION_START * section(cur, out, level, sections) + SECTION_END * section(cur, out + span, level, sections)
+                        - LOST * Math.max(0, end - out - span - LOST_FREE_SEC)
+                        - CUT_VOICE * Planner.or0(Planner.voiceRisk(cur, out + span - 1.5, out + span, sung.out));
+                for (Map.Entry<Double, Double> e : entries.entrySet()) {
+                    Spot s = scored(a, b, bars, span, out, e.getKey(), inPerOut, exit + e.getValue(), first);
+                    if (s != null) spots.add(s);
+                }
+            }
+        }
+        // (equal scores: the first one tried)
+        spots.sort((x, y) -> Double.compare(y.score, x.score));
+        return spots;
+    }
+
+    private static void entry(Map<Double, Double> entries, double at, double bonus, double first, double cap) {
+        if (at < first - 1e-6 || at > cap + 1e-6) return;
+        entries.merge(Math.round(at * 1000) / 1000.0, bonus, Math::max);
+    }
+
+    /** Null: both sing over V2_CLASH_MAX of it. */
+    private static Spot scored(Song a, Song b, int bars, double span, double out, double in, double inPerOut, double score, double first) {
+        int both = 0, known = 0;
+        double run = 0, gap = 0;
+        for (double t = 0; t < span + AFTER_SEC; t += STEP) {
+            int i = (int) Math.floor((out + t) / STEP), j = (int) Math.floor((in + t * inPerOut) / STEP);
+            boolean inside = t < span;
+            if (inside && a.known(i) && b.known(j)) {
+                known++;
+                if (a.sung(i) && b.sung(j)) both++;
+            }
+            // the bass changes hands halfway
+            if (t < span / 2 ? a.bass(i) : b.bass(j)) run = 0;
+            else gap = Math.max(gap, run += STEP);
+        }
+        double clash = known >= span / STEP / 2 ? both / (double) known : 0;
+        if (clash > Planner.V2_CLASH_MAX) return null;
+        double total = score - BOTH_SING * clash - NO_BASS * Math.max(0, gap - NO_BASS_FREE_SEC)
+                - SKIPPED * Math.max(0, in - first - SKIPPED_FREE_SEC) - FAR * Math.max(0, in - FAR_SEC);
+        return new Spot(bars, out, in, clash, gap, Math.round(total * 1e6) / 1e6);
+    }
+
+    /** How much the song changes at [t], 0 to 1: its level and bass over the 2 s after against the 2 s before. */
+    private static double section(Analysis a, double t, double level, Map<Long, Double> kept) {
+        return kept.computeIfAbsent(Math.round(t * 100), k -> {
+            double loud = Math.abs(loud(a, t, level) - loud(a, t - 2, level)), low = Math.abs(low(a, t) - low(a, t - 2));
+            return Math.min(1, (loud / 1.5 * 0.65 + low / 1.5 * 0.35) / 0.3);
+        });
+    }
+
+    private static double loud(Analysis a, double t, double level) {
+        return Math.min(1.5, Planner.or0(Planner.ampMean(a, t, t + 2)) / level);
+    }
+
+    private static double low(Analysis a, double t) {
+        return Math.min(1.5, Planner.or0(Planner.bassMean(a, t, t + 2)));
+    }
+
+    /** A song in steps of 0.1 s: sung or not, or not known, and whether it has bass. */
+    private static final class Song {
+        private final byte[] voice;
+        private final boolean[] bass;
+
+        Song(Analysis a, double[][] spans, double sec) {
+            int n = (int) Math.ceil(sec / STEP) + 2;
+            voice = new byte[n];
+            bass = new boolean[n];
+            for (int i = 0; i < n; i++) {
+                double v = Planner.vocalAt(a, i * STEP, spans);
+                voice[i] = (byte) (Double.isNaN(v) ? -1 : v >= Planner.VOCAL_SUNG ? 1 : 0);
+                bass[i] = Planner.or0(Planner.bassMean(a, i * STEP, i * STEP + STEP)) >= BASS;
+            }
+        }
+
+        /** (past the song's end it is silent, and known to be) */
+        boolean known(int i) {
+            return i >= voice.length || voice[i] >= 0;
+        }
+
+        boolean sung(int i) {
+            return i < voice.length && voice[i] > 0;
+        }
+
+        boolean bass(int i) {
+            return i < bass.length && bass[i];
+        }
+    }
+}

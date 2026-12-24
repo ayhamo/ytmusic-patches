@@ -40,7 +40,7 @@ public final class Overview {
     public boolean live, editable;
     /** Why there is no loop mix for this pair, when the search found none. */
     public String loopNone;
-    /** Automix v2: why the loop mix or the blend plays ("loop 0.24 vs blend 0.16 ..."), or null. */
+    /** Why the loop mix or the blend plays (Automix.choiceWhy), or null. */
     public String choice;
     /** Work still running for this pair ("Analysing the next song: finding the beats"), or null. */
     public String waiting;

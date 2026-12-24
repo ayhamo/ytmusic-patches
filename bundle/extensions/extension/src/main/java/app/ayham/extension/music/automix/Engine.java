@@ -1202,19 +1202,27 @@ final class Engine {
                 }
                 if (ip >= 0) lastInP = ip;
             }
-            if (Double.isNaN(handoverAt)) align(mix);
+            if (Double.isNaN(handoverAt)) {
+                if (loadWatch.read(ip, SystemClock.elapsedRealtime(), mix)) {
+                    // it plays again after loading, late by that long: one more seek for it
+                    seeks = Math.min(seeks, 2);
+                    measuredSinceSeek = true;   // the loading isn't the seek's own latency (learnLead)
+                    Log.i(TAG, String.format(Locale.US, "mix %.2f s: the next song's player has loaded and plays", mix));
+                }
+                align(mix);
+            }
         }
         // hand over once the player is in time (or as late as the decoded audio allows)
         // ...but never mid-nudge: putting YT's speed back at the handover re-plans its audio as it is
         // unmuted, heard as a short cut (phone, 2026-11-17: x0.994 -> x1.000 2 ms before the unmute).
         // A nudge ends (silent) within NUDGE_MAX_MS, then the speed settles 300 ms.
         boolean speedSettled = nudgeUntil == 0 && SystemClock.elapsedRealtime() - speedSetAt >= 300;
-        boolean ready = aligned && speedSettled && mix >= m.elementAt - 0.3
+        boolean ready = aligned && !loadWatch.loading() && speedSettled && mix >= m.elementAt - 0.3
                 // the stream deck lines up (silently) after the last nudge: up to 3 s for it
                 && (deck == null || deck.inStep() || mix >= m.elementAt + 3)
                 // ...and so does the addon's player for the next song
                 && (!addonIn || AddonDirect.inStep(inPlayer) || mix >= m.elementAt + 3);
-        if (!handedOver && Double.isNaN(handoverAt) && inPlayer != null && (ready || mix >= Math.min(m.elementAt + 8, deadline))) {
+        if (!handedOver && Double.isNaN(handoverAt) && inPlayer != null && (ready || mix >= forceAt(m.elementAt, deadline, loadWatch.loading(), loadWatch.playsFrom))) {
             // Only the stream deck taking the song splices (its samples follow ours exactly). A player
             // is crossfaded: its volume reaches the speaker 40 ms after the mixer only on average, and
             // a late one left a hole between the deck's 25 ms fade and the player's sound (phone,
@@ -1628,6 +1636,59 @@ final class Engine {
         }
     }
 
+    /** How long past the mix the deck plays on while YT's player for the next song still loads. */
+    static final double LOAD_WAIT_SEC = 20;
+
+    /**
+     * The mix second the hand-over is forced at, the player lined up or not. A player that plays gets 8 s
+     * past the mix ([elementAt]), or past [playsFrom], where it began after loading. One that still loads
+     * has nothing to hand over to: the deck plays on, LOAD_WAIT_SEC at most. Never past [deadline].
+     */
+    static double forceAt(double elementAt, double deadline, boolean loading, double playsFrom) {
+        double last = elementAt + LOAD_WAIT_SEC;
+        return Math.min(deadline, loading ? last : Math.max(elementAt, Math.min(playsFrom, last)) + 8);
+    }
+
+    private final LoadWatch loadWatch = new LoadWatch();
+
+    /** Whether the held player of the next song plays or still loads: its position moves on or stands still. */
+    static final class LoadWatch {
+        /** Standing still this long is loading (some streams move their position only every ~250 ms). */
+        static final long STILL_MS = 700;
+        /** Loading this long or more, the song gets its time to line up anew. */
+        static final long LATE_MS = 1500;
+        private long last = -1, movedAt = -1;
+        private boolean loading = true;
+        /** The mix second it began to play after loading for LATE_MS or more. */
+        double playsFrom = Double.NEGATIVE_INFINITY;
+
+        boolean loading() {
+            return loading;
+        }
+
+        /** Our own seek: the jump to its target isn't playing. */
+        void seeked() {
+            last = -1;
+        }
+
+        /** Its position [pos] at [now] ms, mix second [mix]. True once when it plays after loading for LATE_MS or more. */
+        boolean read(long pos, long now, double mix) {
+            if (movedAt < 0) movedAt = now;
+            if (pos < 0) return false;
+            boolean moved = last >= 0 && pos > last;
+            last = pos;
+            if (!moved) {
+                if (now - movedAt >= STILL_MS) loading = true;
+                return false;
+            }
+            boolean late = loading && now - movedAt >= LATE_MS;
+            loading = false;
+            movedAt = now;
+            if (late) playsFrom = mix;
+            return late;
+        }
+    }
+
     /**
      * The incoming song's second heard at mix second [t], in ms; its start (its mix-in) before the mix
      * brings it in, a late entry's too (mix-file.md rule 2).
@@ -1884,6 +1945,7 @@ final class Engine {
         aligned = false;
         lastP = -1;
         alignLog.append(" seek ").append(target).append(" (lead ").append(lead).append(')');
+        loadWatch.seeked();
         // our own seek isn't the listener's Previous (restarted)
         lastInP = -1;
         restartWatchFrom = now + 1500;

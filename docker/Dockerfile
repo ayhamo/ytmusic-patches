@@ -2,7 +2,7 @@
 # JDK 21, Android SDK command-line tools, Morphe Desktop CLI, apkeep.
 FROM eclipse-temurin:21-jdk
 
-ARG CMDLINE_TOOLS=commandlinetools-linux-13114758_latest.zip
+ARG CMDLINE_TOOLS=commandlinetools-linux-17093898_latest.zip
 ARG MORPHE_DESKTOP=2.8.0
 ARG APKEEP=1.1.0
 

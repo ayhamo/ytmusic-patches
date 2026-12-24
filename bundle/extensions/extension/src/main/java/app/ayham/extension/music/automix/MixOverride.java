@@ -423,7 +423,7 @@ public final class MixOverride {
         Object bar = p.get("bar"), sec = p.get("sec");
         if (!(sec instanceof Number)) return null;
         double s = ((Number) sec).doubleValue();
-        if (Double.isNaN(s) || Double.isInfinite(s)) return null;
+        if (!(Math.abs(s) <= 3600)) return null;   // (NaN too)
         // no bar: seconds only (editor.md §6), its beat ignored (only with a bar)
         Position r;
         if (bar == null) r = Position.secondsOnly(intOf(p.get("nudgeMs"), 0), s);

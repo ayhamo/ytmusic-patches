@@ -260,6 +260,20 @@ final class SpotifyMixes {
             if (i > 0 && i < out.size() - 1 && out.get(i - 1)[0] == out.get(i)[0] && out.get(i + 1)[0] == out.get(i)[0]) continue;
             jumps.add(out.get(i));
         }
+        // more points than a line holds: the ones nearest the line between their neighbours go, never its ends
+        while (jumps.size() > MixOverride.DRAW_MAX_POINTS) {
+            int at = 1;
+            double least = Double.POSITIVE_INFINITY;
+            for (int i = 1; i < jumps.size() - 1; i++) {
+                double[] a = jumps.get(i - 1), p = jumps.get(i), b = jumps.get(i + 1);
+                double off = Math.abs(p[1] - (b[0] > a[0] ? a[1] + (b[1] - a[1]) * (p[0] - a[0]) / (b[0] - a[0]) : a[1]));
+                if (off < least) {
+                    least = off;
+                    at = i;
+                }
+            }
+            jumps.remove(at);
+        }
         return jumps;
     }
 

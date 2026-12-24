@@ -301,7 +301,7 @@ final class Analyzer {
 
     private static void save(Context c, Analysis a) {
         if (a.vocalsMissing) {
-            Log.w(TAG, a.fileKey + ": not saved, its vocals are tried again");
+            Log.w(TAG, a.fileKey + ": not saved, what our models missed is tried again");
             return;
         }
         File dir = analysisDir(c);
@@ -1254,7 +1254,10 @@ final class Analyzer {
         if (fromApple) {
             // Apple's fields stay; ours fill only what it gives none of (the key's three together)
             AppleAnalysis.merge(m, a, dur);
-            if (fillFailed != null) Log.w(TAG, id + ": our models failed for Apple's gaps (rule 5.8), Apple's fields kept: " + fillFailed);
+            if (fillFailed != null) {
+                a.vocalsMissing = true;   // (used now, the gaps tried again next time)
+                Log.w(TAG, id + ": our models failed for Apple's gaps (rule 5.8), Apple's fields kept: " + fillFailed);
+            }
         }
         Analysis.barPhase(a);
         Log.i(TAG, String.format(Locale.US, "%s: %.1f s, %d Hz | grid %.2f BPM (conf %.2f) from %.2f s, end grid %s | key %s (%.2f) | "

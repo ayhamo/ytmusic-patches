@@ -66,6 +66,29 @@ public class SpotifyMixesTest {
         assertArrayEquals(new double[]{16, 0}, gain[1], 1e-9);
     }
 
+    /** A curve of more points than a line holds is thinned, its last point kept. */
+    @Test
+    public void aLongCurveKeepsItsEnd() {
+        StringBuilder pts = new StringBuilder();
+        for (int i = 0; i <= 300; i++) pts.append(i > 0 ? "," : "").append("[").append(i / 300.0).append(",").append(i % 2 == 0 ? 1 - i / 300.0 : 1 - i / 600.0).append("]");
+        MixFile.Read r = read("{\"index\":1,\"from\":" + track("One", A) + ",\"to\":" + track("Two", B)
+                + ",\"fromStartMs\":1000,\"durationMs\":8000,\"bars\":4,\"style\":{\"volume\":7},\"curves\":{\"volume\":{\"from\":{\"curve\":["
+                + "{\"start\":0,\"end\":1,\"points\":[" + pts + "]}]}}}}");
+        double[][] gain = r.mixes.get(0).override.drawn[0].out.get("gain");
+        assertEquals(MixOverride.DRAW_MAX_POINTS, gain.length);
+        assertArrayEquals(new double[]{0, 1}, gain[0], 1e-9);
+        assertArrayEquals(new double[]{16, 0}, gain[gain.length - 1], 1e-9);
+    }
+
+    /** A window position past an hour is no position. */
+    @Test
+    public void aPositionPastAnHourIsLeftOut() {
+        for (String sec : new String[]{"3600", "3600.5", "1e300"}) {
+            MixOverride o = MixOverride.fromJson(Json.parse("{\"v\":1,\"preset\":\"blend\",\"bars\":8,\"window\":{\"out\":{\"sec\":" + sec + "}}}"));
+            assertEquals(sec, sec.equals("3600"), o.out != null);
+        }
+    }
+
     /** A playlist whose tracks aren't a list (or no playlist) reads the mixes and doesn't throw (extension step 2). */
     @Test
     public void tracksThatArentAListDontThrow() {

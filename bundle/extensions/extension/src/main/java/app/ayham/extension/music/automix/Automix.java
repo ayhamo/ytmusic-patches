@@ -143,6 +143,46 @@ public final class Automix {
         });
     }
 
+    /** Injection point: the system hands YT a pause (or stop) from the notification, a headset or the car. */
+    public static void onSessionPause() {
+        pausedWhileLoading(false);
+    }
+
+    /** Injection point: a media key on its way to YT's session. */
+    public static void onSessionKey(android.content.Intent i) {
+        try {
+            android.view.KeyEvent k = i == null ? null : i.getParcelableExtra(android.content.Intent.EXTRA_KEY_EVENT);
+            if (k == null || k.getAction() != android.view.KeyEvent.ACTION_DOWN || k.getRepeatCount() > 0) return;
+            int c = k.getKeyCode();
+            if (pauseKey(c)) pausedWhileLoading(c == android.view.KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE || c == android.view.KeyEvent.KEYCODE_HEADSETHOOK);
+        } catch (Throwable t) {
+            Log.w(TAG, "media key not read", t);
+        }
+    }
+
+    /** The keys that pause a song that is heard. */
+    static boolean pauseKey(int code) {
+        return code == android.view.KeyEvent.KEYCODE_MEDIA_PAUSE || code == android.view.KeyEvent.KEYCODE_MEDIA_STOP
+                || code == android.view.KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE || code == android.view.KeyEvent.KEYCODE_HEADSETHOOK;
+    }
+
+    /**
+     * The listener's pause while the next song loads and our copy of it is heard (rule 3): YT takes it (the
+     * song stays paused once loaded) but shows it nowhere. [toggle]: a tap on the play button or a play/pause
+     * key, which YT, paused in its own eyes, takes as play: it is told to pause.
+     */
+    static void pausedWhileLoading(boolean toggle) {
+        Engine e = engine;
+        if (e == null || !e.running() || !e.nextLoads()) return;
+        main.post(() -> {
+            if (engine != e || !e.running()) return;
+            e.stopNow("paused while the next song loads");
+            Context c = context();
+            // (after YT's own handling of the key, which waits for a double press)
+            if (toggle && c != null) main.postDelayed(() -> ytControls(c, t -> t.pause()), 500);
+        });
+    }
+
     /** Our Next's grace (rule 3), how often a pause in it is checked, and how many paused reads hold. */
     static final long NEXT_GRACE_MS = 3000, PAUSE_CHECK_MS = 120;
     static final int PAUSED_READS = 2;

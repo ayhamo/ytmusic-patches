@@ -61,6 +61,16 @@ public class SlowNextSongTest {
         assertFalse(w.read(9200, true, 12200, 12.2));
     }
 
+    /** YT made the song's player only once it was loaded: it still came late, and gets its time to line up. */
+    @Test
+    public void aPlayerThatComesLateIsLate() {
+        Engine.LoadWatch w = new Engine.LoadWatch();
+        w.asked(0);
+        assertFalse(w.read(0, true, 9000, 22));
+        assertTrue(w.read(100, true, 9100, 22.1));
+        assertEquals(22.1, w.playsFrom, 0);
+    }
+
     @Test
     public void ourSeekIsNotPlaying() {
         Engine.LoadWatch w = new Engine.LoadWatch();
@@ -91,18 +101,21 @@ public class SlowNextSongTest {
 
     @Test
     public void theListenersSeekIsSeenWhileItLoads() {
-        Engine.SeekWatch w = new Engine.SeekWatch();
+        Engine.SeekWatch w = new Engine.SeekWatch(3000, 1000);
         w.read(0, 0);
         w.seeked(9000, 100);
         for (long t = 200; t < 8000; t += 100) assertFalse(w.read(9000, t));
         boolean seen = false;
-        for (long t = 8000; t <= 9000; t += 100) seen |= w.read(95_000, t);
+        for (long t = 8000; t <= 9000; t += 100) {
+            seen |= w.read(95_000, t);
+            assertTrue("not lined up again meanwhile", w.away());
+        }
         assertTrue(seen);
     }
 
     @Test
     public void aSeekBackIsSeenWhileItPlays() {
-        Engine.SeekWatch w = new Engine.SeekWatch();
+        Engine.SeekWatch w = new Engine.SeekWatch(3000, 1000);
         for (long t = 0; t < 8000; t += 100) assertFalse(w.read(20_000 + t, t));
         assertFalse(w.read(2000, 8000));
         assertTrue(w.read(3000, 9000));
@@ -110,7 +123,7 @@ public class SlowNextSongTest {
 
     @Test
     public void ourOwnSeeksAreNotTheListeners() {
-        Engine.SeekWatch w = new Engine.SeekWatch();
+        Engine.SeekWatch w = new Engine.SeekWatch(3000, 1000);
         for (long t = 0; t < 1000; t += 100) assertFalse(w.read(t, t));
         w.seeked(40_000, 1000);
         // it lands late, or never: still not the listener's
@@ -122,14 +135,16 @@ public class SlowNextSongTest {
         assertFalse(w.read(90_000, 10_050));
     }
 
+    /** The playing song's own player runs dry under the decks: it falls behind them, and nobody seeked. */
     @Test
-    public void theListenersPauseWhileItLoads() {
-        Engine.PauseWatch w = new Engine.PauseWatch();
-        // paused from our Next on: YT's own state, not the listener
-        for (long t = 0; t < 5000; t += 100) assertFalse(w.read(true, t));
-        assertFalse(w.read(false, 5000));
-        assertFalse(w.read(true, 5100));
-        assertFalse(w.read(true, 6000));
-        assertTrue(w.read(true, 6100));
+    public void aStallIsNotASeek() {
+        Engine.SeekWatch w = new Engine.SeekWatch(1500, 0);
+        for (long t = 0; t < 5000; t += 100) assertFalse(w.read(150_000 + t, t));
+        for (long t = 5000; t < 20_000; t += 100) assertFalse(w.read(154_900, t));
+        for (long t = 20_000; t < 22_000; t += 100) assertFalse(w.read(154_900 + t - 20_000, t));
+        assertTrue(w.read(150_000, 22_000));
+        w = new Engine.SeekWatch(1500, 0);
+        assertFalse(w.read(150_000, 0));
+        assertTrue(w.read(152_000, 100));
     }
 }

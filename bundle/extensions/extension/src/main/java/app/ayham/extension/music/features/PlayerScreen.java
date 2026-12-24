@@ -3300,6 +3300,10 @@ final class PlayerScreen {
         FullArt.wake();
     }
 
+    static boolean tappedSince(long uptime) {
+        return tappedAt > uptime;
+    }
+
     /** The play button was just tapped to pause, and YT's session has not said so yet. */
     static boolean tapPaused() {
         return !tappedTo && tapFresh(SystemClock.uptimeMillis());

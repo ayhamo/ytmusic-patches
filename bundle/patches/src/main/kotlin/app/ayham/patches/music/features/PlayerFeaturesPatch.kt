@@ -127,6 +127,32 @@ val playerFeaturesPatch = patch(
             }
         }
         log.info("PlayerScreen: $padded setPadding calls routed")
+
+        // Automix: a pause from the notification, a headset or the car, as the system hands it to YT's session.
+        // While a song loads YT shows it nowhere else.
+        val sessionCallbacks = mutableSetOf<String>()
+        classDefForEach { c ->
+            if (!c.type.startsWith("Lapp/") && c.superclass == "Landroid/media/session/MediaSession\$Callback;") sessionCallbacks += c.type
+        }
+        var pauses = 0
+        sessionCallbacks.forEach { type ->
+            mutableClassDefBy(type).methods.forEach { m ->
+                val hook = when {
+                    m.implementation == null -> null
+                    m.name == "onPause" || m.name == "onStop" ->
+                        "invoke-static {}, Lapp/ayham/extension/music/automix/Automix;->onSessionPause()V"
+                    m.name == "onMediaButtonEvent" ->
+                        "invoke-static/range { p1 .. p1 }, Lapp/ayham/extension/music/automix/Automix;->onSessionKey(Landroid/content/Intent;)V"
+                    else -> null
+                }
+                if (hook != null) {
+                    m.addInstruction(0, hook)
+                    pauses++
+                }
+            }
+        }
+        if (pauses > 0) log.info("Features: hooked YT's session pause ($pauses methods)")
+        else log.warning("Features: YT's session callback not found")
     }
 
     finalize {

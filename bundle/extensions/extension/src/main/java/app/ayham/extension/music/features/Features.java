@@ -361,6 +361,11 @@ public final class Features {
         return PlayerScreen.tapPaused();
     }
 
+    /** YT's play button was tapped after [uptime]. While the next song loads that is a pause, whatever its session says. */
+    public static boolean ytPlayTappedSince(long uptime) {
+        return PlayerScreen.tappedSince(uptime);
+    }
+
     /** For automix: the extension's music-video rule (no loop mix over a video's own intro/outro). */
     public static boolean isMusicVideo(String videoId) {
         return videoId != null && MusicVideoType.musicVideo(videoId);

@@ -33,6 +33,13 @@ public class PauseTest {
         assertFalse(Automix.listenersPause(400, true, false, Automix.PAUSED_READS - 1));
     }
 
+    /** What pauses a song that is heard, as the system hands it to YT; Next and Play aren't pauses. */
+    @Test
+    public void pauseKeys() {
+        for (int k : new int[]{127, 86, 85, 79}) assertTrue(String.valueOf(k), Automix.pauseKey(k));
+        for (int k : new int[]{126, 87, 88}) assertFalse(String.valueOf(k), Automix.pauseKey(k));
+    }
+
     /** A slow load can pause YT by itself long after our Next: only the listener's own signs count. */
     @Test
     public void aSlowLoadsOwnPauseIsNotTheListeners() {

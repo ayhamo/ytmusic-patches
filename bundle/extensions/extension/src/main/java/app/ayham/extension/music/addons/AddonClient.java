@@ -277,6 +277,8 @@ public final class AddonClient {
                 r = transport.get(Protocol.api(url));
             } catch (SocketTimeoutException e) {
                 throw new AddonError("down", "timed out");
+            } catch (StreamManifest.Refused e) {
+                throw new AddonError("error", e.getMessage());   // a redirect off https or onto this device (§1)
             } catch (IOException e) {
                 throw new AddonError("down", "network: " + (e.getMessage() != null ? e.getMessage() : e.toString()));
             }
@@ -326,7 +328,19 @@ public final class AddonClient {
         String key = "m|" + base;
         Object hit = cached(key);
         if (hit != null) return (Protocol.Manifest) hit;
-        Protocol.Manifest m = Protocol.readManifest(getJson(base, Protocol.manifestUrl(base), true, true));
+        Object j;
+        try {
+            j = getJson(base, Protocol.manifestUrl(base), true, true);
+        } catch (AddonError e) {
+            // no /manifest.json: found as "Add" and "Test" find it (§2)
+            if (e.status == null || e.status != 404) throw e;
+            try {
+                return discover(base).manifest;
+            } catch (AddonError none) {
+                throw e;
+            }
+        }
+        Protocol.Manifest m = Protocol.readManifest(j);
         if (m == null) throw new AddonError("error", "not an addon manifest");
         remember(key, m, TTL_MANIFEST);
         return m;
@@ -673,12 +687,12 @@ public final class AddonClient {
         return none;
     }
 
-    /** One row: its /stream answer and the probe. The answer to check, or null (why in tried). */
     /** The race is won by another lane (protocol.md 8.1.4): a loser sends no /stream and no probe. */
     private interface Lost {
         boolean now();
     }
 
+    /** One row: its /stream answer and the probe. The answer to check, or null (why in tried). */
     private Opened openRow(Found f, Protocol.Manifest man, Pick.Row row, TrackMatcher.Target target, Options opt, List<Tried> tried, long t0, Lost lost) {
         Addon addon = f.addon;
         // a row refused for this song before is not opened again: no second /stream (8.1.4)

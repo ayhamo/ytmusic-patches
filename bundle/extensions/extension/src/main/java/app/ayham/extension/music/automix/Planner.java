@@ -1159,7 +1159,6 @@ public final class Planner {
         int rampBeats = sp == null && outRate > 1.0001 ? (int) Math.ceil((outRate - 1) / TEMPO_STEP_PER_BEAT) : 0;
         double rampSongSec = rampBeats * fromGrid.beatSec;
         String keyClash = harmonic.shortBlend ? cur.keyName + " → " + next.keyName + ", " + js(harmonic.score) : null;
-        boolean pinnedBars = pick != null && pick.pinnedBars() > 0;
         // a length picked on a grid too weak to beat-match that many bars (effectiveBlendBars would cut it):
         // the length kept, played without beat match, as for no grid (editor.md §6, ruled 2026-11-26)
         if (s.userBars && effectiveBlendBars(s.bars, cur.gridConfidence, next.gridConfidence) < s.bars) {
@@ -1171,8 +1170,9 @@ public final class Planner {
         // one search places the blend (versions.md "Where the blend sits"): Auto's own, or a picked
         // preset with no window saved, at its one length; never a mix the user drew. Without the curves it reads: 4 bars at the end
         boolean canSearch = BlendSearch.canRun(cur, next), search = canSearch && !forced;
-        int bars = !forced && !canSearch && s.bars <= 0 ? PLAIN_BARS : keyClash != null && !pinnedBars ? keyClashBars(fromGrid)
-                : s.bars > 0 ? s.bars : autoBars(cur, next, fromGrid, toGrid.downbeatSec, false, forced);
+        // the listener's length first (this pair's, else the setting), whatever the keys
+        int bars = s.bars > 0 ? s.bars : !forced && !canSearch ? PLAIN_BARS : keyClash != null ? keyClashBars(fromGrid)
+                : autoBars(cur, next, fromGrid, toGrid.downbeatSec, false, forced);
         BlendSearch.Spot spot = canSearch && (pick == null || pick.out == null && pick.in == null && !"custom".equals(pick.preset))
                 ? BlendSearch.best(cur, next, fromGrid, toGrid, inPerOut, soonest, keyClash != null || styles, forced ? bars : s.bars, sung) : null;
         if (spot != null) bars = spot.bars;
@@ -1225,7 +1225,7 @@ public final class Planner {
         if (spot != null) {
             mixIn = spot.mixIn;
             djClash = spot.clash;
-        } else if (wIn == null && wOut == null) {
+        } else if (wIn == null) {
             mixIn = capIncomingSkip(next, toGrid, mixIn);
             djClash = or0(vocalOverlap(cur, next, mixOut, outSpan, mixIn, inPerOut, sung));
         }
@@ -2381,12 +2381,12 @@ public final class Planner {
         }
     }
 
-    /** Each side's spans carved by its own song's mask. */
+    /** Each side's spans carved by its own song's mask. None for a music video, whose audio rarely runs on the song's lyric times: its mask. */
     static Sung carved(Sung sung, Analysis cur, Analysis next) {
         Sung c = new Sung();
         if (sung == null) return c;
-        c.out = carveSung(sung.out, cur);
-        c.in = carveSung(sung.in, next);
+        c.out = cur != null && cur.musicVideo ? null : carveSung(sung.out, cur);
+        c.in = next != null && next.musicVideo ? null : carveSung(sung.in, next);
         return c;
     }
 

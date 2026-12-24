@@ -7,7 +7,7 @@ import java.util.List;
 import java.util.Map;
 
 /**
- * Where a blend sits that nobody placed (versions.md "One search for the blend"): every exit of the playing
+ * Where a blend sits that nobody placed (versions.md "Where the blend sits"): every exit of the playing
  * song, entry of the next one and length, scored together. The result is kept per pair, so a tick
  * only looks through a sorted list.
  */

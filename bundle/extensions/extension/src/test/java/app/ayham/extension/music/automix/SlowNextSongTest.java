@@ -2,6 +2,8 @@ package app.ayham.extension.music.automix;
 
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertNotNull;
+import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertTrue;
 
 import org.junit.Test;
@@ -133,6 +135,26 @@ public class SlowNextSongTest {
         assertFalse(w.read(90_000, 9000));
         assertFalse(w.read(45_100, 9100));
         assertFalse(w.read(90_000, 10_050));
+    }
+
+    /** The queue while the next song has no player: right after our Next it can still name the song before. */
+    @Test
+    public void skipAndPreviousWhileItLoads() {
+        assertNull(Engine.leftWhileLoading("a", "a", "b", null));
+        assertNull(Engine.leftWhileLoading("b", "a", "b", null));
+        assertNull(Engine.leftWhileLoading("b", "a", "b", "b"));
+        assertNotNull(Engine.leftWhileLoading("c", "a", "b", null));
+        assertNotNull(Engine.leftWhileLoading("a", "a", "b", "b"));
+    }
+
+    /** A hand-over forced on a player that still loads sends it to the deck's place: it was left up to 20 s behind. */
+    @Test
+    public void aPlayerThatStillLoadsIsSentToTheDecksPlace() {
+        assertTrue(Engine.offTheDeck(Long.MIN_VALUE, true));
+        assertTrue(Engine.offTheDeck(5, true));
+        assertFalse(Engine.offTheDeck(Long.MIN_VALUE, false));
+        assertFalse(Engine.offTheDeck(-900, false));
+        assertTrue(Engine.offTheDeck(-1500, false));
     }
 
     /** The playing song's own player runs dry under the decks: it falls behind them, and nobody seeked. */

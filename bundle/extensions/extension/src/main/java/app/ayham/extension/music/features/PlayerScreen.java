@@ -3284,8 +3284,10 @@ final class PlayerScreen {
     /** A tap on YT's play button that its session has not confirmed yet. */
     private static volatile long tappedAt;
     private static volatile boolean tappedTo;
-    private static java.lang.ref.WeakReference<View> watchedButton;
-    private static long buttonLookedAt;
+    /** YT's play/pause buttons: the player's and the mini player's. */
+    private static final String[] PLAY_BUTTONS = {"player_control_play_pause_replay_button", "mini_player_play_pause_replay_button"};
+    private static final java.lang.ref.WeakReference<?>[] watchedButton = new java.lang.ref.WeakReference<?>[PLAY_BUTTONS.length];
+    private static final long[] buttonLookedAt = new long[PLAY_BUTTONS.length];
 
     private static boolean tapFresh(long now) {
         return tappedAt > sessionChangedAt && now - tappedAt < 3000;
@@ -3315,11 +3317,15 @@ final class PlayerScreen {
      */
     private static void watchPlayButton(Activity a) {
         if (a == null) return;   // (audit B5-6)
-        View known = watchedButton == null ? null : watchedButton.get();
+        for (int i = 0; i < PLAY_BUTTONS.length; i++) watchPlayButton(a, i);
+    }
+
+    private static void watchPlayButton(Activity a, int which) {
+        View known = watchedButton[which] == null ? null : (View) watchedButton[which].get();
         long now = SystemClock.uptimeMillis();
-        if ((known != null && known.isAttachedToWindow()) || now - buttonLookedAt < 1000) return;
-        buttonLookedAt = now;
-        View b = a.getWindow().getDecorView().findViewById(id(a, "player_control_play_pause_replay_button"));
+        if ((known != null && known.isAttachedToWindow()) || now - buttonLookedAt[which] < 1000) return;
+        buttonLookedAt[which] = now;
+        View b = a.getWindow().getDecorView().findViewById(id(a, PLAY_BUTTONS[which]));
         if (b == null) return;
         final View.AccessibilityDelegate yt;
         if (android.os.Build.VERSION.SDK_INT >= 29) yt = b.getAccessibilityDelegate();
@@ -3332,14 +3338,14 @@ final class PlayerScreen {
                 f = (View.AccessibilityDelegate) fd.get(b);
             } catch (Throwable t) {
                 Log.i(TAG, "YT's play button delegate unreadable here: taps not watched");
-                buttonLookedAt = now + 3_600_000L;
+                buttonLookedAt[which] = now + 3_600_000L;
                 return;
             }
             yt = f;
         }
         // the same button back on the window: it already carries ours (wrapping again would count taps twice)
         if (!(yt instanceof PlayTapDelegate)) b.setAccessibilityDelegate(new PlayTapDelegate(yt));
-        watchedButton = new java.lang.ref.WeakReference<>(b);
+        watchedButton[which] = new java.lang.ref.WeakReference<>(b);
         Log.i(TAG, "watching YT's play button" + (yt == null ? "" : " (its own delegate kept: " + yt.getClass().getName() + ")"));
     }
 

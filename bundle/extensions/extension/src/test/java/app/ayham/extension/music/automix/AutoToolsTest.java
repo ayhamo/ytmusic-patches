@@ -55,14 +55,6 @@ public class AutoToolsTest {
         assertTrue(Planner.avoidedTool("looping"));
     }
 
-    /** Rule 1: Auto's tools on its own plain blend, and the plan says so. */
-    @Test
-    public void theToolsAreNamed() {
-        Analysis a = PlannerTest.song("a", 124, 240, 1), b = PlannerTest.song("b", 124, 240, 1);
-        Planner.Plan q = Planner.plan(new Planner.Settings(), "a", "b", a, b, a.durationSec, 60, 60 + PlannerTest.EARLIEST_LEAD, null);
-        assertEquals(q.toString(), q.tools != null, q.toString().contains("Auto's tools"));
-    }
-
     @Test
     public void theMixIsOverAtItsWindowsEnd() {
         assertTrue(Automix.windowOpen(11.99, 12));

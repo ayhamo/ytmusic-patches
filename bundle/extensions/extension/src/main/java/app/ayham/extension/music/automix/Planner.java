@@ -152,7 +152,7 @@ public final class Planner {
             if (!style.equals("crossfade")) {
                 b.append(String.format(Locale.US, " [AutoDJ: both sing %d%%", Math.round(clash * 100)));
                 if (vocalsBy != null) b.append(" (").append(vocalsBy).append(')');
-                if (keyClash != null) b.append("; keys clash (").append(keyClash).append("), short blend");
+                if (keyClash != null) b.append("; keys clash (").append(keyClash).append(')');
                 b.append(']');
             }
             return b.toString();
@@ -1168,7 +1168,7 @@ public final class Planner {
             return overlap(cur, next, fromGrid, pick, earliest, why, warnings);
         }
         double inPerOut = gliding ? 1 / glideQ : rate / outRate, first = earliest + rampSongSec, soonest = Math.max(first, pos + rampSongSec);
-        // one search places the blend (versions.md "One search for the blend"): Auto's own, or a picked
+        // one search places the blend (versions.md "Where the blend sits"): Auto's own, or a picked
         // preset with no window saved, at its one length; never a mix the user drew. Without the curves it reads: 4 bars at the end
         boolean canSearch = BlendSearch.canRun(cur, next), search = canSearch && !forced;
         int bars = !forced && !canSearch && s.bars <= 0 ? PLAIN_BARS : keyClash != null && !pinnedBars ? keyClashBars(fromGrid)

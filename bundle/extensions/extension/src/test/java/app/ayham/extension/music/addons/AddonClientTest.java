@@ -235,6 +235,27 @@ public class AddonClientTest {
         assertEquals(Collections.emptyList(), sleeps);
     }
 
+    /** Passed over while it is busy, an addon hasn't said no: the download stays queued, the song is asked for again. */
+    @Test
+    public void aBusyAddonIsNotANo() {
+        final int[] n = {0};
+        addon("busy", "search", (k, id, q) -> ++n[0] == 1 ? json(429, "{}", "30") : json(200, tracks(row("a", ""))));
+        AddonClient c = client();
+        Protocol.Manifest man = c.manifest(base("busy"));
+        AddonClient.Addon a = new AddonClient.Addon(base("busy"));
+        for (int i = 0; i < 2; i++) {
+            try {
+                c.search(a, song(), "q", man);
+                throw new AssertionError("answered");
+            } catch (AddonError e) {
+                assertTrue(e.getMessage(), AddonPrep.busy(e.getMessage()));
+            }
+        }
+        assertTrue(AddonPrep.busy("stream limit, free in 12 s"));
+        assertFalse(AddonPrep.busy("no match"));
+        assertFalse(AddonPrep.busy("server error (500)"));
+    }
+
     @Test
     public void retryAfterIsSecondsOrADate() {
         assertEquals(1.5, AddonClient.retryAfterSec("1.5", 0), 0);

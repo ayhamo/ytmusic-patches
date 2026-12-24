@@ -27,8 +27,7 @@ public class PauseTest {
     @Test
     public void aPauseWhileTheNextSongLoadsStopsAtOnce() {
         assertTrue(Automix.listenersPause(400, true, true, 0));
-        assertTrue(Automix.listenersPause(400, true, false, Automix.PAUSED_READS));
-        // our own Next's pause: the session never reads paused over it (pair runs 2026-11-25)
+        assertTrue(Automix.listenersPause(400, false, false, Automix.PAUSED_READS));
         assertFalse(Automix.listenersPause(400, true, false, 0));
         assertFalse(Automix.listenersPause(400, true, false, Automix.PAUSED_READS - 1));
     }
@@ -46,6 +45,33 @@ public class PauseTest {
         assertFalse(Automix.listenersPause(9000, true, false, 0));
         assertTrue(Automix.listenersPause(9000, true, true, 0));
         assertTrue(Automix.listenersPause(9000, true, false, Automix.PAUSED_READS));
+    }
+
+    /**
+     * Our own Next pauses YT, and its session keeps saying so while the next song loads slowly (emulator,
+     * 2026-12-24: from 0.1 s after Next until the song came): those reads don't count.
+     */
+    @Test
+    public void ourNextsPauseOverASlowLoadIsNotTheListeners() {
+        assertTrue(Automix.loadsPause(40, true));
+        assertFalse(Automix.loadsPause(40, false));
+        assertFalse(Automix.loadsPause(Automix.NEXT_GRACE_MS, true));
+    }
+
+    /** One press of a play/pause key pauses YT afterwards; a double press is Next, and the song skipped to plays. */
+    @Test
+    public void aDoublePressTakesThePauseBack() {
+        Automix.PauseOwed o = new Automix.PauseOwed();
+        o.pressed();
+        int one = o.owe();
+        assertTrue(o.due(one));
+        assertFalse("once", o.due(one));
+        int two = o.owe();
+        o.pressed();
+        assertFalse(o.due(two));
+        int three = o.owe();
+        assertFalse("an older one", o.due(two));
+        assertTrue(o.due(three));
     }
 
     /** The checks run every PAUSE_CHECK_MS: a held pause is caught within about a quarter second. */

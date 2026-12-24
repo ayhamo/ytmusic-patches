@@ -1006,7 +1006,7 @@ public final class AddonPrep {
             if (o.tried != null) for (AddonClient.Tried x : o.tried) {
                 Log.i(TAG, "  passed over: " + x.addon + " " + x.row + ": " + x.why);
                 if (x.why == null) continue;
-                if (x.why.startsWith("stream limit")) limit = true;
+                if (busy(x.why)) limit = true;
                 if (x.why.startsWith("network: ") || x.why.equals("timed out") || x.why.startsWith("server error") || x.why.startsWith("resting after")) down = true;
             }
             if (limit) throw new Limited();
@@ -1017,6 +1017,11 @@ public final class AddonPrep {
         // its deck PCM: a download's when it is played (AddonDownloads.load), a prepared song's by
         // the worker once the song is ready (the player doesn't need it, only a mix does)
         return got[0];
+    }
+
+    /** An addon passed over for its limit (protocol.md §4a: its streams', or a 429's wait): not a "no", asked again in a minute. */
+    static boolean busy(String why) {
+        return why.startsWith("stream limit") || why.startsWith("rate limited");
     }
 
     /** The connection's failure, not the file's. */

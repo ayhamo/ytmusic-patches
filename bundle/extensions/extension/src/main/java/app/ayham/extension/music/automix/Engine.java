@@ -1198,9 +1198,13 @@ final class Engine {
                 return;
             }
             String id = Automix.currentId();
-            if (inPlayer == null && id != null && !id.equals(m.outId) && !id.equals(m.inId)) {
-                abort("the song was skipped while it loaded", false);
-                return;
+            if (inPlayer == null && id != null) {
+                String left = leftWhileLoading(id, m.outId, m.inId, inIdSeen);
+                if (left != null) {
+                    abort(left, false);
+                    return;
+                }
+                if (id.equals(m.inId)) inIdSeen = id;
             }
         }
         if (inPlayer != null && !handedOver) {
@@ -1333,17 +1337,23 @@ final class Engine {
      * the right place instead of jumping (a short gap instead of a jump into the middle).
      */
     private void rescueOffHandover() {
-        if (lastErr == Long.MIN_VALUE || Math.abs(lastErr) <= 1000) return;
+        // (one that still loads was last sent where the deck was when it came: it would repeat all since)
+        boolean loads = loadWatch.loading();
+        if (!offTheDeck(lastErr, loads)) return;
         try {
-            Object p = PlayerTap.current();
+            Object p = loads ? inPlayer : PlayerTap.current();
             if (p == null) p = inPlayer;
             long target = Math.round(m.in.trackAt(handoverAt) * 1000);
             if (p instanceof SeekAccess) ((SeekAccess) p).ayham_seekTo(target);
             if (p != inPlayer) inPlayer = p;
-            Log.w(TAG, "handover " + lastErr + " ms off: YT's player seeked to the deck, " + target + " ms");
+            Log.w(TAG, "handover " + (loads ? "while it loads" : lastErr + " ms off") + ": YT's player seeked to the deck, " + target + " ms");
         } catch (Throwable t) {
             Log.w(TAG, "handover rescue failed", t);
         }
+    }
+
+    static boolean offTheDeck(long lastErr, boolean loads) {
+        return loads || lastErr != Long.MIN_VALUE && Math.abs(lastErr) > 1000;
     }
 
     /** No incoming player from Morphe's crossfade: YT moved on in the same player, or another one is playing. */
@@ -1677,6 +1687,16 @@ final class Engine {
     /** The playing song's own player under the decks: one that stalls falls behind them, which is no seek. */
     private final SeekWatch outSeekWatch = new SeekWatch(1500, 0);
     private long askedUptime;
+
+    /**
+     * Why the queue's song [id] ends the mix while the next one has no player yet, or null: another song is
+     * the listener's skip, the outgoing one after the queue [seen] the incoming one their Previous.
+     */
+    static String leftWhileLoading(String id, String outId, String inId, String seen) {
+        if (id.equals(inId)) return null;
+        if (!id.equals(outId)) return "the song was skipped while it loaded";
+        return inId.equals(seen) ? "the listener went back to the playing song while the next one loaded" : null;
+    }
 
     /** YT was asked for the next song, and its player isn't there yet or still loads. */
     boolean nextLoads() {

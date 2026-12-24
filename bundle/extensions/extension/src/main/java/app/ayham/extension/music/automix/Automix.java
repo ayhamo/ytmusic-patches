@@ -124,7 +124,7 @@ public final class Automix {
         // our own "next" pauses too, 10-50 ms before the stop, and the next song's load can: a pause
         // between our Next and the new song isn't the listener's (spec playback.md, the queue during
         // a mix, rule 3). The listener's stops the mix at once in every phase (rule 5): a tap on the
-        // play button to pause, or YT's session reading paused (never over our Next: it buffers) for
+        // play button to pause, or YT's session reading paused (but for a slow load's own: loadsPause) for
         // PAUSED_READS checks in a row. Watched past the grace, plus YT's ~1 s lag after a tap.
         final long since = SystemClock.elapsedRealtime() - askedAt, from = SystemClock.elapsedRealtime();
         main.post(new Runnable() {
@@ -133,8 +133,9 @@ public final class Automix {
             @Override
             public void run() {
                 if (engine != e || !e.running()) return;
-                reads = Features.ytSessionPaused() ? reads + 1 : 0;
-                if (listenersPause(since, e.nextLoads(), Features.ytTapPaused(), reads)) {
+                boolean loads = e.nextLoads();
+                reads = Features.ytSessionPaused() && !loadsPause(since, loads) ? reads + 1 : 0;
+                if (listenersPause(since, loads, Features.ytTapPaused(), reads)) {
                     e.stopNow("paused");
                     return;
                 }
@@ -153,6 +154,7 @@ public final class Automix {
         try {
             android.view.KeyEvent k = i == null ? null : i.getParcelableExtra(android.content.Intent.EXTRA_KEY_EVENT);
             if (k == null || k.getAction() != android.view.KeyEvent.ACTION_DOWN || k.getRepeatCount() > 0) return;
+            owed.pressed();
             int c = k.getKeyCode();
             if (pauseKey(c)) pausedWhileLoading(c == android.view.KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE || c == android.view.KeyEvent.KEYCODE_HEADSETHOOK);
         } catch (Throwable t) {
@@ -178,14 +180,45 @@ public final class Automix {
             if (engine != e || !e.running()) return;
             e.stopNow("paused while the next song loads");
             Context c = context();
-            // (after YT's own handling of the key, which waits for a double press)
-            if (toggle && c != null) main.postDelayed(() -> ytControls(c, t -> t.pause()), 500);
+            // (after YT's own handling of the key, which waits for a double press: that one is Next)
+            if (toggle && c != null) {
+                int mine = owed.owe();
+                main.postDelayed(() -> {
+                    if (owed.due(mine)) ytControls(c, t -> t.pause());
+                }, 500);
+            }
         });
     }
+
+    /** The pause YT is told after a play/pause key; another key before it (a double press, Next) takes it back. */
+    static final class PauseOwed {
+        private int last, open;
+
+        synchronized int owe() {
+            return open = ++last;
+        }
+
+        synchronized void pressed() {
+            open = 0;
+        }
+
+        synchronized boolean due(int id) {
+            boolean d = open == id;
+            if (d) open = 0;
+            return d;
+        }
+    }
+
+    private static final PauseOwed owed = new PauseOwed();
 
     /** Our Next's grace (rule 3), how often a pause in it is checked, and how many paused reads hold. */
     static final long NEXT_GRACE_MS = 3000, PAUSE_CHECK_MS = 120;
     static final int PAUSED_READS = 2;
+
+    /** Our Next's own pause, which YT's session keeps saying while the next song loads slowly: no sign of the listener's. */
+    static boolean loadsPause(long sinceNextMs, boolean loads) {
+        return loads && sinceNextMs < NEXT_GRACE_MS;
+    }
 
     /**
      * A YT pause [sinceNextMs] after our Next is the listener's: away from our Next with the next song
@@ -799,7 +832,12 @@ public final class Automix {
         } catch (Throwable t) {
             player = null;
         }
-        if (player == null) return;
+        if (player == null) {
+            // no player has sound while the next song of a mix loads: the listener's skip shows in the queue only
+            Engine e = engine;
+            if (e != null && e.running() && e.askedNext()) pollQueue();
+            return;
+        }
         long now = SystemClock.elapsedRealtime();
         double pos0 = position(player) / 1000.0, dur0 = duration(player) / 1000.0;
         // a skip: the length changes or the position jumps back, so the queue is read now

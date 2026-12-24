@@ -2,6 +2,7 @@ package app.ayham.extension.music.automix;
 
 import static org.junit.Assert.assertArrayEquals;
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertTrue;
@@ -211,6 +212,15 @@ public class BuildUpTest {
         Planner.Plan q = Planner.plan(s, "a", "b", plain(), next, 200, 60, 60 + PlannerTest.EARLIEST_LEAD, null, o, 1, 1);
         assertNull(q.tools);
         assertEquals(150, q.cuesOut[0][1], 1e-9);
+    }
+
+    /** versions.md "Auto's tools" rule 1: the plan names the tools it plays, and none when it has none. */
+    @Test
+    public void theToolsAreNamed() {
+        Planner.Plan p = real(null);
+        assertTrue(p.toString(), p.tools != null && p.toString().contains("Auto's tools"));
+        p.tools = null;
+        assertFalse(p.toString(), p.toString().contains("Auto's tools"));
     }
 
     private static Planner.Plan real(MixOverride o) {

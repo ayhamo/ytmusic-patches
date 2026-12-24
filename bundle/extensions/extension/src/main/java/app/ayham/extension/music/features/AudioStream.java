@@ -141,7 +141,7 @@ public final class AudioStream {
         File f = new File(c.getCacheDir(), "automix/loudness/" + videoId);
         try {
             if (f.exists()) {
-                String[] t = new String(java.nio.file.Files.readAllBytes(f.toPath()), java.nio.charset.StandardCharsets.UTF_8).trim().split(" ");
+                String[] t = f.length() == 0 ? new String[]{"NaN"} : new String(java.nio.file.Files.readAllBytes(f.toPath()), java.nio.charset.StandardCharsets.UTF_8).trim().split(" ");
                 out[0] = Double.parseDouble(t[0]);
                 if (t.length > 1) out[1] = Double.parseDouble(t[1]);
                 if (t.length > 1) return out;
@@ -164,8 +164,12 @@ public final class AudioStream {
         File d = new File(dlDir.getParentFile(), "loudness");
         //noinspection ResultOfMethodCallIgnored
         d.mkdirs();
-        try (FileOutputStream os = new FileOutputStream(new File(d, videoId))) {
-            os.write((db + " " + p.kbps).getBytes(java.nio.charset.StandardCharsets.UTF_8));
+        File tmp = new File(d, videoId + ".part");
+        try {
+            try (FileOutputStream os = new FileOutputStream(tmp)) {
+                os.write((db + " " + p.kbps).getBytes(java.nio.charset.StandardCharsets.UTF_8));
+            }
+            if (!tmp.renameTo(new File(d, videoId))) throw new IOException("not renamed");
         } catch (IOException e) {
             Log.w(TAG, videoId + ": loudnessDb not kept: " + e);
         }

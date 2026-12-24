@@ -365,11 +365,13 @@ final class MixOverview {
             c.setOnClickListener(v -> {
                 if (!v.isEnabled()) return;
                 PopupMenu menu = new PopupMenu(v.getContext(), v);
+                final String pair = Automix.overview().pairKey;
                 List<String> opts = MixOverride.options(LANES[lane]);
                 for (int i = 0; i < opts.size(); i++) menu.getMenu().add(0, i, i, shapeName(opts.get(i)));
                 // (Looping is shapes only: no Draw, editor.md §13)
                 if (lane < MixOverride.LANE_COUNT) menu.getMenu().add(0, opts.size(), opts.size(), "Draw…");
                 menu.setOnMenuItemClickListener(item -> {
+                    if (current(pair) == null) return true;
                     if (item.getItemId() == opts.size()) startDraw(lane);
                     else pickLane(lane, opts.get(item.getItemId()));
                     return true;
@@ -435,12 +437,12 @@ final class MixOverview {
         lateField = numberField(a, "0", "Seconds into the mix before the next song comes in; 0: with the mix");
         lateField.setImeOptions(android.view.inputmethod.EditorInfo.IME_ACTION_DONE);
         lateField.setOnEditorActionListener((v, id, ev) -> {
-            setLate(number(lateField));
-            v.clearFocus();
+            v.clearFocus();   // (the listener below saves it)
             return false;
         });
         lateField.setOnFocusChangeListener((v, has) -> {
-            if (!has) setLate(number(lateField));
+            if (has) latePair = Automix.overview().pairKey;
+            else if (current(latePair) != null) setLate(number(lateField));
         });
         wc.addView(lateField, new LinearLayout.LayoutParams(dp(a, 52), ViewGroup.LayoutParams.WRAP_CONTENT));
         wc.addView(text(a, " s", 13, 0xE6FFFFFF, false));
@@ -835,8 +837,9 @@ final class MixOverview {
             if (BARS[i] == 0 && !label.startsWith("Auto")) label = "Auto · " + label;
             menu.getMenu().add(0, i, i, label).setEnabled(!(isLoop && BARS[i] != 0));
         }
+        final String pair = s.pairKey;
         menu.setOnMenuItemClickListener(item -> {
-            MixOverride o = current();
+            MixOverride o = current(pair);
             int bars = BARS[item.getItemId()];
             if (o != null && o.bars != bars) toAuto(o, () -> {
                 MixOverride now = current();
@@ -903,6 +906,14 @@ final class MixOverview {
     // ---------------------------------------------------------------------------------------------
     // the edit (editor.md §1, §2): merged into what is saved; the planner gets it on its next tick
 
+    /** The pair a menu, a question or the "B in after" field was opened on, still showing: its mix; else null (the song changed). */
+    private static MixOverride current(String pair) {
+        return pair != null && pair.equals(Automix.overview().pairKey) ? current() : null;
+    }
+
+    /** The pair whose late entry is being typed. */
+    private static String latePair;
+
     /** The pair's override to edit (a fresh one when Auto), or null when there is no pair. */
     private static MixOverride current() {
         Overview s = Automix.overview();
@@ -942,7 +953,7 @@ final class MixOverview {
                 return;
             }
             confirmReplace(drawn, (drawn > 1 ? "The drawn lanes are" : "The drawn lane is") + " replaced by " + PRESET_NAMES[i] + ".", () -> {
-                MixOverride now = current();
+                MixOverride now = current(pair);
                 if (now == null) return;
                 undo.push(Automix.overview().pairKey, now, now.bars);
                 drawKey = null;
@@ -979,8 +990,9 @@ final class MixOverview {
         if (o == null) return;
         // a shape over a drawing replaces its points: asked first, and Undo brings them back
         if (drawingOf(o, lane) != null && !seeded(Automix.overview().pairKey, o, lane)) {
+            final String pair = Automix.overview().pairKey;
             confirmReplace(1, "The drawn " + LANE_TITLES[lane] + " lane is replaced by " + shapeName(shape) + ".", () -> {
-                MixOverride now = current();
+                MixOverride now = current(pair);
                 if (now == null) return;
                 undo.push(Automix.overview().pairKey, now, now.bars);
                 if (drawKey != null && DrawEdit.laneOf(drawKey) == lane) drawKey = null;
@@ -1359,8 +1371,8 @@ final class MixOverview {
     /** Runs [then]; when it takes a build-up's roll away with drawings of the user's own, asked first. */
     private static void toAuto(MixOverride o, Runnable then) {
         int own = 0;
+        final String pair = Automix.overview().pairKey;
         if (RollEdit.isRoll(o.cuesOut)) {
-            String pair = Automix.overview().pairKey;
             for (int k = 0; k < MixOverride.LANE_COUNT; k++) if (drawingOf(o, k) != null && !seeded(pair, o, k)) own++;
         }
         if (own == 0) {
@@ -1368,7 +1380,7 @@ final class MixOverview {
             return;
         }
         confirmReplace(own, "Auto builds this mix again, without the drawn " + (own > 1 ? "lanes." : "lane."), () -> {
-            MixOverride now = current();
+            MixOverride now = current(pair);
             if (now == null) return;
             undo.push(Automix.overview().pairKey, now, now.bars);
             drawKey = null;
@@ -1466,12 +1478,14 @@ final class MixOverview {
             forget();
             return;
         }
-        try {
+        // the app in the background or the screen off: nothing to draw
+        boolean seen = d.getWindow() == null || d.getWindow().getDecorView().getWindowVisibility() == View.VISIBLE;
+        if (seen) try {
             render(Automix.overview());
         } catch (Throwable t) {
             Log.w(TAG, "overview frame failed", t);
         }
-        main.postDelayed(MixOverview::frame, FRAME_MS);
+        main.postDelayed(MixOverview::frame, seen ? FRAME_MS : 1000);
     }
 
     /** The sheet laid out again as on a fresh open: nothing held from the last pair. */

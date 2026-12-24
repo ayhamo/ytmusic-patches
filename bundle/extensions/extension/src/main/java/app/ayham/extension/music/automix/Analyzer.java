@@ -274,7 +274,7 @@ final class Analyzer {
             else olds.remove(id);
         }
         // ours, or ours with Apple's analysis in it (apple-analysis.md rule 6)
-        return a != null && (Analysis.VERSION.equals(a.analysisVersion) || AppleAnalysis.VERSION.equals(a.analysisVersion) || AppleAnalysis.keptApple2(a)) ? a : null;
+        return a != null && !Analysis.vocalsOld(a) && (Analysis.VERSION.equals(a.analysisVersion) || AppleAnalysis.VERSION.equals(a.analysisVersion) || AppleAnalysis.keptApple2(a)) ? a : null;
     }
 
     /** The saved analysis when only its vocals are to be redone (Analysis.vocalsOld), else null. */
@@ -1135,7 +1135,9 @@ final class Analyzer {
             return a;
         }
         a.vocals = vocals;
-        a.analysisVersion = Analysis.VERSION;
+        a.vocalModel = Analysis.VOCAL_MODEL;
+        // (Apple's analysis stays Apple's)
+        if (!AppleAnalysis.VERSION.equals(a.analysisVersion) && !AppleAnalysis.keptApple2(a)) a.analysisVersion = Analysis.VERSION;
         Log.i(TAG, id + ": saved analysis kept, " + a.vocals.size() + " vocal windows redone in " + (SystemClock.elapsedRealtime() - t0) + " ms");
         return a;
     }
@@ -1243,8 +1245,10 @@ final class Analyzer {
             if (headPcm == null || tailPcm == null) throw new IOException("the decoded audio is gone");
             try {
                 java.util.List<Analysis.VocalWindow> vocals = vocalWindows(c, id, starts, headPcm, tailPcm);
-                if (vocals != null) m.vocals = vocals;
-                else a.vocalsMissing = true;
+                if (vocals != null) {
+                    m.vocals = vocals;
+                    m.vocalModel = Analysis.VOCAL_MODEL;
+                } else a.vocalsMissing = true;
             } catch (Throwable t) {
                 fillFailed = failedQuietly(t, fromApple, fillFailed);
                 m.vocals.clear();

@@ -4,7 +4,7 @@ Patches for YouTube Music that add Automix v2, an Apple Music style player, anim
 
 [![Latest release](https://img.shields.io/github/v/release/ayhamo/ytmusic-patches?label=release)](https://github.com/ayhamo/ytmusic-patches/releases/latest)
 [![License: GPL-3.0](https://img.shields.io/badge/license-GPL--3.0-blue)](LICENSE)
-[![Works with Morphe 2.7.0](https://img.shields.io/badge/Morphe%20patches-2.7.0-4DA9A9)](https://github.com/MorpheApp/morphe-patches)
+[![Works with Morphe 2.8.0](https://img.shields.io/badge/Morphe%20patches-2.8.0-4DA9A9)](https://github.com/MorpheApp/morphe-patches)
 [![YouTube Music 9.35.54](https://img.shields.io/badge/YouTube%20Music-9.35.54-red)](#requirements)
 
 This is an independent project. It is not made or endorsed by Morphe, Google or YouTube.
@@ -33,7 +33,8 @@ The settings are in YouTube Music under **Settings > Morphe > Fork settings**.
 | | |
 |---|---|
 | YouTube Music | 9.35.54 |
-| Morphe patches | 2.7.0 |
+| Morphe patches | 2.8.0 |
+| Morphe MicroG | 8.0.0 or newer |
 | Android | 8.0 or newer |
 | Phone | 64-bit ARM (arm64-v8a) for Automix v2 |
 

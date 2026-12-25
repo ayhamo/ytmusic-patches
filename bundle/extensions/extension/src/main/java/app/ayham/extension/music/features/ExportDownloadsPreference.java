@@ -173,11 +173,13 @@ public class ExportDownloadsPreference extends Preference {
                     continue;
                 }
                 // the lyrics are extra: a failure here leaves the song exported
-                File lrc = MorpheLyrics.file(s.id);
-                if (lrc != null && lrc.length() > 0 && !there.containsKey(base + ".lrc")) {
+                if (!there.containsKey(base + ".lrc")) {
                     try {
-                        copy(r, parent, base + ".lrc", lrc);
-                        there.put(base + ".lrc", lrc.length());
+                        byte[] lrc = MorpheLyrics.exported(s.id);
+                        if (lrc != null) {
+                            write(r, parent, base + ".lrc", new java.io.ByteArrayInputStream(lrc));
+                            there.put(base + ".lrc", (long) lrc.length);
+                        }
                     } catch (Exception e) {
                         Log.w(TAG, "export of " + s.id + "'s lyrics failed: " + e);
                     }
@@ -193,26 +195,33 @@ public class ExportDownloadsPreference extends Preference {
     }
 
     private static long copy(ContentResolver r, Uri parent, String name, File from) throws Exception {
-        // octet-stream: the provider keeps the name as given
-        Uri doc = DocumentsContract.createDocument(r, parent, "application/octet-stream", name);
-        if (doc == null) throw new java.io.IOException("could not create " + name);
-        long n = 0;
-        try (InputStream in = new FileInputStream(from); OutputStream out = r.openOutputStream(doc)) {
-            if (out == null) throw new java.io.IOException("could not write " + name);
-            byte[] buf = new byte[1 << 16];
-            for (int k; (k = in.read(buf)) > 0; ) {
-                out.write(buf, 0, k);
-                n += k;
+        return write(r, parent, name, new FileInputStream(from));
+    }
+
+    /** Writes the stream to a new file in the folder and closes it. */
+    private static long write(ContentResolver r, Uri parent, String name, InputStream from) throws Exception {
+        try (InputStream in = from) {
+            // octet-stream: the provider keeps the name as given
+            Uri doc = DocumentsContract.createDocument(r, parent, "application/octet-stream", name);
+            if (doc == null) throw new java.io.IOException("could not create " + name);
+            long n = 0;
+            try (OutputStream out = r.openOutputStream(doc)) {
+                if (out == null) throw new java.io.IOException("could not write " + name);
+                byte[] buf = new byte[1 << 16];
+                for (int k; (k = in.read(buf)) > 0; ) {
+                    out.write(buf, 0, k);
+                    n += k;
+                }
+            } catch (Exception e) {
+                // the half copy goes; failing that, the copy's own error is still the one told
+                try {
+                    DocumentsContract.deleteDocument(r, doc);
+                } catch (Exception ignored) {
+                }
+                throw e;
             }
-        } catch (Exception e) {
-            // the half copy goes; failing that, the copy's own error is still the one told
-            try {
-                DocumentsContract.deleteDocument(r, doc);
-            } catch (Exception ignored) {
-            }
-            throw e;
+            return n;
         }
-        return n;
     }
 
     static String fileName(String name) {

@@ -44,6 +44,8 @@ public class SettingsBackupTest {
             // one-time markers and keys of older versions
             "ayham_drc_off_default", "ayham_live_lyrics_default_done", "ayham_autoSong", "ayham_autoSongMigrated",
             "ayham_noVideoDefault_", "ayham_lyricLine", "ayham_lyricsRealTiming", "ayham_lyrics",
+            // the downloads saved without lyrics on purpose: downloads aren't exported
+            "ayham_no_lyrics",
             // a cache
             "ayham_artist_header",
             // the Spotify sign-in

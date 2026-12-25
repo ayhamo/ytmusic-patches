@@ -1315,6 +1315,7 @@ final class Engine {
                     Double.isNaN(soft) ? "" : " (crossfaded)", mix, yt, m.in.trackAt(mix), yt - m.in.trackAt(mix) * 1000, lastErr == Long.MIN_VALUE ? "-" : String.valueOf(lastErr), ytVolume(inPlayer), alignLog));
         }
         if (!handedOver && inPlayer == null && mix >= Math.min(deadline, m.elementAt + LOAD_WAIT_SEC)) {
+            Automix.goOnAt(m.inId, incomingSpotMs(m, mix), outPlayer);
             abort("YT's player for the next song never came", false);
             return;
         }
@@ -1602,7 +1603,7 @@ final class Engine {
             long to = incomingSpotMs(m, at);
             ((SeekAccess) inPlayer).ayham_seekTo(to);
             Log.i(TAG, "the incoming song left paused at " + to + " ms, where the mix was (YT's player at " + Automix.position(inPlayer) + " ms)");
-        }
+        } else if (asked && inPlayer == null && !Double.isNaN(at)) Automix.goOnAt(m.inId, incomingSpotMs(m, at), outPlayer);
         if (track == null || offsetFrames == Long.MIN_VALUE) {
             finish(false, why);
             return;

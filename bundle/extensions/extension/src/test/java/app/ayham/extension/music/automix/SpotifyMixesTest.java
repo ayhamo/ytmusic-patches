@@ -80,6 +80,38 @@ public class SpotifyMixesTest {
         assertArrayEquals(new double[]{16, 0}, gain[gain.length - 1], 1e-9);
     }
 
+    /** The heap keeps the very points that trying each one in turn kept, and a huge curve is quick. */
+    @Test
+    public void thinningKeepsTheSamePoints() {
+        java.util.Random r = new java.util.Random(7);
+        for (int n : new int[]{3, 128, 129, 400}) {
+            for (int levels : new int[]{3, 1000}) {   // (few levels: many equal distances and points at one x)
+                java.util.List<double[]> pts = new java.util.ArrayList<>();
+                for (int i = 0; i < n; i++) pts.add(new double[]{levels == 3 ? i / 2 : i, r.nextInt(levels)});
+                java.util.List<double[]> slow = new java.util.ArrayList<>(pts);
+                while (slow.size() > 128) {
+                    int at = 1;
+                    double least = Double.POSITIVE_INFINITY;
+                    for (int i = 1; i < slow.size() - 1; i++) {
+                        double[] a = slow.get(i - 1), p = slow.get(i), b = slow.get(i + 1);
+                        double off = Math.abs(p[1] - (b[0] > a[0] ? a[1] + (b[1] - a[1]) * (p[0] - a[0]) / (b[0] - a[0]) : a[1]));
+                        if (off < least) {
+                            least = off;
+                            at = i;
+                        }
+                    }
+                    slow.remove(at);
+                }
+                assertEquals(slow, SpotifyMixes.thinned(pts, 128));
+            }
+        }
+        java.util.List<double[]> huge = new java.util.ArrayList<>();
+        for (int i = 0; i < 200_000; i++) huge.add(new double[]{i, r.nextInt(1000)});
+        long t = System.nanoTime();
+        assertEquals(128, SpotifyMixes.thinned(huge, 128).size());
+        assertTrue("took " + (System.nanoTime() - t) / 1_000_000 + " ms", System.nanoTime() - t < 10_000_000_000L);
+    }
+
     /** A window position past an hour is no position. */
     @Test
     public void aPositionPastAnHourIsLeftOut() {

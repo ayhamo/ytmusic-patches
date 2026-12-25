@@ -30,6 +30,26 @@ public class SlowNextSongTest {
         assertEquals(58, Engine.forceAt(30, 70, false, 65), 0);
     }
 
+    /** The mix ended before YT had a player for the next song: it goes on from the mix's place, once. */
+    @Test
+    public void theNextSongGoesOnFromTheMixsPlace() {
+        assertEquals("the queue still names the old one", Automix.GoOn.WAIT, place().read("a", 190_000, true, 1000));
+        Automix.GoOn g = place();
+        assertEquals(Automix.GoOn.WAIT, g.read("b", 190_000, true, 1000));
+        assertEquals("the same player, on the next song", Automix.GoOn.SEEK, g.read("b", 300, true, 1250));
+        assertEquals("a new player", Automix.GoOn.SEEK, place().read("b", 0, false, 1000));
+        assertEquals("not back", Automix.GoOn.DROP, place().read("b", 9000, false, 1000));
+        assertEquals("a place of the listener's", Automix.GoOn.DROP, place().read("b", 60_000, false, 1000));
+        assertEquals("too old", Automix.GoOn.DROP, place().read("b", 0, false, 300_001));
+        g = place();
+        assertEquals(Automix.GoOn.WAIT, g.read("a", 190_000, true, 1000));
+        assertEquals("another song", Automix.GoOn.DROP, g.read("c", 0, false, 1250));
+    }
+
+    private static Automix.GoOn place() {
+        return new Automix.GoOn("b", 8000, 0);
+    }
+
     @Test
     public void neverPastTheDecodedSong() {
         assertEquals(34, Engine.forceAt(30, 34, true, NEVER), 0);

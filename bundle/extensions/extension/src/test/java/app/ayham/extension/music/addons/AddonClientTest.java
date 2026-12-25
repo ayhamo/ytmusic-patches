@@ -235,6 +235,36 @@ public class AddonClientTest {
         assertEquals(Collections.emptyList(), sleeps);
     }
 
+    /** A wait that grew while an earlier one was slept out is waited out too, and a long one fails at once. */
+    @Test
+    public void aWaitThatGrewMeanwhileIsKept() {
+        for (final String longer : new String[]{"3", "30"}) {
+            now = 0;
+            hits.clear();
+            final int[] n = {0};
+            addon("grows", "search", (k, id, q) -> ++n[0] == 1 ? json(429, "{}", "1") : json(200, tracks(row("a", ""))));
+            final AddonClient[] c = new AddonClient[1];
+            final boolean[] other = {false};
+            c[0] = new AddonClient(transport, () -> now, ms -> {
+                if (!other[0]) {
+                    other[0] = true;   // another request, sent earlier, gets its 429 during the sleep
+                    c[0].quiet(base("grows"), (long) (Double.parseDouble(longer) * 1000));
+                }
+                now += ms;
+            }, logs::add);
+            Protocol.Manifest man = c[0].manifest(base("grows"));
+            try {
+                c[0].search(new AddonClient.Addon(base("grows")), song(), "q", man);
+                assertEquals("3", longer);
+            } catch (AddonError e) {
+                assertEquals("30", longer);
+                assertEquals("limit", e.kind);
+                assertEquals("not asked again", 1, hitsOf("grows", "search").size());
+            }
+            if (longer.equals("3")) assertEquals("waited out", 3000, now);
+        }
+    }
+
     /** Passed over while it is busy, an addon hasn't said no: the download stays queued, the song is asked for again. */
     @Test
     public void aBusyAddonIsNotANo() {

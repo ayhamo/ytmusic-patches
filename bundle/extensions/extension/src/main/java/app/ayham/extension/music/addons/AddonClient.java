@@ -265,16 +265,26 @@ public final class AddonClient {
 
     // ---- one GET of JSON (§1, §5) ----
 
+    /** The addon asked to be left alone for [ms]: a shorter wait, answered to a request sent earlier, never ends a longer one. */
+    synchronized void quiet(String base, long ms) {
+        Long before = quietUntil.get(base);
+        quietUntil.put(base, Math.max(before != null ? before : 0, now() + ms));
+    }
+
+    /** How long the addon asked to be left alone from now, in ms. */
+    private synchronized long quietFor(String base) {
+        Long until = quietUntil.get(base);
+        return until != null ? until - now() : 0;
+    }
+
     Object getJson(String base, String url, boolean manifest, boolean retry429) {
         if (!Protocol.allowed(url, allowLocalHttp)) throw new AddonError("error", "https only");
         for (int attempt = 0; ; attempt++) {
-            Long quiet;
-            synchronized (this) {
-                quiet = quietUntil.get(base);
+            // (looked at again after the sleep: another request's 429 can have made the wait longer meanwhile)
+            for (long wait; (wait = quietFor(base)) > 0; ) {
+                if (wait > SIT_OUT_MS) throw new AddonError("limit", "rate limited, free in " + (wait + 999) / 1000 + " s");
+                sleep(wait);
             }
-            long wait = (quiet != null ? quiet : 0) - now();
-            if (wait > SIT_OUT_MS) throw new AddonError("limit", "rate limited, free in " + (wait + 999) / 1000 + " s");
-            if (wait > 0) sleep(wait);
             Response r;
             try {
                 r = transport.get(Protocol.api(url));
@@ -288,11 +298,7 @@ public final class AddonClient {
             if (r.status == 429) {
                 Double ra = retryAfterSec(r.headers.get("retry-after"), now());
                 double ms = Math.min(WAIT_429_MAX_MS, Math.max(500, ra != null ? ra * 1000 : 500 << attempt));
-                synchronized (this) {
-                    // (a shorter wait, answered to a request sent earlier, never ends a longer one)
-                    Long before = quietUntil.get(base);
-                    quietUntil.put(base, Math.max(before != null ? before : 0, now() + (long) ms));
-                }
+                quiet(base, (long) ms);
                 if (!retry429 || attempt >= RETRIES_429 || ms > SIT_OUT_MS) throw new AddonError("down", "rate limited (429)", 429, ra);
                 continue;
             }

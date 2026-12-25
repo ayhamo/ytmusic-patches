@@ -821,6 +821,56 @@ public final class Automix {
         return next != null && !next.equals(inId) ? "the queue changed before the mix handed over" : null;
     }
 
+    private static volatile GoOn goOn;
+    /** The player of the song before it: YT may play the next one in the same player. */
+    private static volatile java.lang.ref.WeakReference<Object> goOnOld;
+
+    /** The mix ended before YT had a player for the next song: that song goes on from [ms], where the mix was, once it has one. */
+    static void goOnAt(String id, long ms, Object old) {
+        goOnOld = new java.lang.ref.WeakReference<>(old);
+        goOn = new GoOn(id, ms, SystemClock.elapsedRealtime());
+        Log.i(TAG, "the next song has no player yet: it goes on from " + ms + " ms once it has");
+    }
+
+    /** A place kept for a song still to come. */
+    static final class GoOn {
+        static final long KEPT_MS = 300_000, STARTS_MS = 10_000;
+        static final int WAIT = 0, SEEK = 1, DROP = 2;
+        final String id;
+        final long ms, since;
+        private String last;
+
+        GoOn(String id, long ms, long since) {
+            this.id = id;
+            this.ms = ms;
+            this.since = since;
+        }
+
+        /**
+         * What to do with the song [playing] at [pos] ms. WAIT: the queue names the old song a while longer, or
+         * the [old] player is still far into it. DROP: another song came after it, or the listener chose a place.
+         */
+        int read(String playing, long pos, boolean old, long now) {
+            if (now - since > KEPT_MS) return DROP;
+            if (playing == null || pos < 0) return WAIT;
+            if (playing.equals(id)) return pos < STARTS_MS && pos < ms ? SEEK : old && pos >= STARTS_MS ? WAIT : DROP;
+            if (last != null && !last.equals(playing)) return DROP;
+            last = playing;
+            return WAIT;
+        }
+    }
+
+    private static void goOnStep(Object player, String id) {
+        GoOn g = goOn;
+        if (g == null) return;
+        int r = g.read(id, position(player), goOnOld.get() == player, SystemClock.elapsedRealtime());
+        if (r == GoOn.WAIT) return;
+        goOn = null;
+        if (r == GoOn.DROP || !(player instanceof app.ayham.extension.music.features.SeekAccess)) return;
+        ((app.ayham.extension.music.features.SeekAccess) player).ayham_seekTo(g.ms);
+        Log.i(TAG, "the next song has its player: on from " + g.ms + " ms, where the mix was");
+    }
+
     private static void step() {
         if (!enabled()) {
             normalSpeed();
@@ -886,6 +936,7 @@ public final class Automix {
         } else callOff = null;
         previewStep(id, e);
         if (e != null && e.running()) return;
+        goOnStep(player, id);
         playSpeed(player, id, next);
         double pos = position(player) / 1000.0, dur = duration(player) / 1000.0;
         if (pos < 0 || !(dur > 0)) return;

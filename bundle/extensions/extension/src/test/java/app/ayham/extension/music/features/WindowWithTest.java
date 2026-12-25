@@ -44,6 +44,26 @@ public class WindowWithTest {
         assertEquals(180.25, o.out.sec, 1e-9);
     }
 
+    /** With Length on Auto the length shown is saved with the place, else the placed mix plays at another one. */
+    @Test
+    public void aPlainBlendKeepsTheLengthShown() {
+        assertEquals(8, moved("blend", null, 0));
+        assertEquals("the one picked", 4, moved("blend", null, 4));
+        assertEquals("a shape has its own", 0, moved("blend", "swell", 0));
+        assertEquals("a fade has no bars", 0, moved("crossfade", null, 0));
+    }
+
+    private static int moved(String style, String shape, int bars) {
+        Overview s = overview();
+        s.plan.style = style;
+        s.plan.shape = shape;
+        s.plan.bars = 8;
+        MixOverride o = new MixOverride();
+        o.bars = bars;
+        MixOverview.windowWith(s, o, true, new MixOverride.Position(90, 0, 0, 178.5));
+        return o.bars;
+    }
+
     @Test
     public void aSavedOtherSideStays() {
         Overview s = overview();

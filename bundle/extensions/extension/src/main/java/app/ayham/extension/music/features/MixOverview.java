@@ -1406,6 +1406,9 @@ final class MixOverview {
         }
         if (out && o.in == null) o.in = positionOf(s, false, s.plan.mixInTrackTime, false, false);
         if (!out && o.out == null) o.out = positionOf(s, true, s.plan.mixOutTrackTime, false, false);
+        // Auto picks the length together with the place: a plain blend placed by hand keeps the one shown
+        if (o.bars == 0 && o.cuesOut == null && o.cuesIn == null && "blend".equals(s.plan.style) && s.plan.shape == null)
+            o.bars = DrawEdit.barsToSave(0, s.plan.bars, s.plan.style);
     }
 
     /**

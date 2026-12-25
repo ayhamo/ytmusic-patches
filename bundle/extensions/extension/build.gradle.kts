@@ -13,6 +13,9 @@ android {
         unitTests.isReturnDefaultValues = true
         // the Spotify bench analyses several songs at once (scripts/spotify-bench.ps1 -Threads)
         unitTests.all {
+            // always run, never an earlier result reused: the tests read spec/, which Gradle doesn't know as an input
+            it.outputs.upToDateWhen { false }
+            it.outputs.doNotCacheIf("the tests always run") { true }
             it.maxHeapSize = System.getenv("TEST_HEAP") ?: "2g"
             // ONNX Runtime reports its use to Microsoft otherwise (the app: Models.reportingOff)
             it.environment("ORT_DISABLE_TELEMETRY", "1")

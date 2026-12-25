@@ -1,13 +1,15 @@
 name: Tests
 
-# On every push: the extension's JVM unit tests (the shared spec cases included), the Python
-# tests in tests/, and spec/
+# On every push to a branch that changes more than docs (a tag's commit was tested on its branch):
+# the extension's JVM unit tests (the shared spec cases included), the Python tests in tests/, and spec/
 # against the master copy in the YT Music Extension's public repo (scripts/check-spec.ps1).
 # A pull request runs them only from a fork: a branch of this repo is pushed here too, and its
 # push already ran them (pull_request would run them twice).
 # The release calls this workflow first (workflow_call) and builds only when all of it passes.
 on:
   push:
+    branches: ["**"]
+    paths-ignore: ["docs/**", "*.md"]
   pull_request:
   workflow_dispatch:
   workflow_call:
@@ -32,6 +34,12 @@ jobs:
         with:
           distribution: temurin
           java-version: "21"
+          # Gradle's downloads, until a version changes (the release builds its bundle without a cache)
+          cache: gradle
+          cache-dependency-path: |
+            bundle/**/*.gradle.kts
+            bundle/gradle/libs.versions.toml
+            bundle/gradle/wrapper/gradle-wrapper.properties
 
       - name: Run the unit tests
         working-directory: bundle

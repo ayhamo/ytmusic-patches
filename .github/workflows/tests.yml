@@ -1,8 +1,7 @@
 name: Tests
 
 # On every push to a branch that changes more than docs (a tag's commit was tested on its branch):
-# the extension's JVM unit tests (the shared spec cases included), the Python tests in tests/, and spec/
-# against the master copy in the YT Music Extension's public repo (scripts/check-spec.ps1).
+# the extension's JVM unit tests that need no local test data, and the Python tests in tests/.
 # A pull request runs them only from a fork: a branch of this repo is pushed here too, and its
 # push already ran them (pull_request would run them twice).
 # The release calls this workflow first (workflow_call) and builds only when all of it passes.
@@ -85,22 +84,3 @@ jobs:
 
       - name: Run the Python tests
         run: python -m unittest discover -s tests -v
-
-  spec:
-    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.fork
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v7
-
-      - name: Fetch the master spec/ (the extension's public main)
-        uses: actions/checkout@v7
-        with:
-          repository: ayhamo/vivimusic-automix
-          ref: main
-          path: master
-          sparse-checkout: spec
-          sparse-checkout-cone-mode: true
-
-      - name: Compare spec/ with the master
-        shell: pwsh
-        run: ./scripts/check-spec.ps1 -Master master/spec

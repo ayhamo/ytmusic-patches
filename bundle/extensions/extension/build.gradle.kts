@@ -8,12 +8,13 @@ android {
         // Same as Morphe's music extension; ONNX Runtime needs 24+.
         minSdk = 26
     }
+    // more tests that need local test data: LOCAL_TESTS is their source folder
+    System.getenv("LOCAL_TESTS")?.let { sourceSets.getByName("test").java.srcDir(it) }
     // JVM unit tests (src/test) for the pure logic; android.util.Log and the like return defaults there.
     testOptions {
         unitTests.isReturnDefaultValues = true
-        // the Spotify bench analyses several songs at once (scripts/spotify-bench.ps1 -Threads)
         unitTests.all {
-            // always run, never an earlier result reused: the tests read spec/, which Gradle doesn't know as an input
+            // always run, never an earlier result reused: some read files Gradle doesn't know as an input
             it.outputs.upToDateWhen { false }
             it.outputs.doNotCacheIf("the tests always run") { true }
             it.maxHeapSize = System.getenv("TEST_HEAP") ?: "2g"

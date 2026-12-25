@@ -25,7 +25,7 @@ permissions:
 concurrency: release
 
 jobs:
-  # the same tests as every push (unit, Python, spec/), on this commit: no release from a failing one
+  # the same tests as every push (unit, Python), on this commit: no release from a failing one
   tests:
     uses: ./.github/workflows/tests.yml
 

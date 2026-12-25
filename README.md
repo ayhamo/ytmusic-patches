@@ -84,8 +84,7 @@ cd bundle
 Run the Python tests from the main folder with `python -m unittest discover -s tests`.
 
 - `bundle/` holds the patches and the code they add to the app.
-- `spec/` holds the automix and add-on rules, shared with the browser extension.
-- `docs/` holds development notes and the release notes.
+- `docs/` holds the release notes.
 
 ## Credits
 

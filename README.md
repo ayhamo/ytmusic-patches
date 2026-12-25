@@ -38,7 +38,9 @@ The settings are in YouTube Music under **Settings > Morphe > Fork settings**.
 | Android | 8.0 or newer |
 | Phone | 64-bit ARM (arm64-v8a) for Automix v2 |
 
-Other versions are untested.
+Other versions are untested. Since 2.8.0, the version number of a release follows the Morphe patches it is made for.
+
+With Morphe 2.8.0, YouTube Music streams with tokens from Morphe's own server. That is part of Morphe's official patches, and this project doesn't change it. To turn it off, set **Morphe MicroG stream spoofing** to **Disabled** in Morphe's settings, then turn on **Spoof video streams**.
 
 ## Features
 

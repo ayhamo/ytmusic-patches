@@ -312,8 +312,7 @@ public final class BestMix {
         double contrast = !Double.isNaN(tail.subBass) && !Double.isNaN(head.subBass) ? Math.abs(tail.subBass - head.subBass) : Double.NaN;
         double gap = tempoGap(tail.bpm, head.bpm);
         double cost, base;
-        if (!Double.isNaN(contrast) && contrast >= STYLE_CLASH) cost = base = PLAY_OUT;
-        else if (!Double.isNaN(gap) && gap <= MAX_TEMPO_GAP) {
+        if (!Double.isNaN(gap) && gap <= MAX_TEMPO_GAP) {
             base = BEAT_MATCH;
             cost = BEAT_MATCH + (0.5 * gap) / MAX_TEMPO_GAP;
         } else cost = base = PLAY_OUT;

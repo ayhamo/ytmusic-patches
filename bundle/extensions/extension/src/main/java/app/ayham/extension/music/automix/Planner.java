@@ -2124,6 +2124,11 @@ public final class Planner {
         ended(move, null, ok, handedOver);
     }
 
+    /** A loop mix has no tools: those of the blend planned for the pair weren't heard. */
+    static void ended(Plan p, boolean loop, boolean ok, boolean handedOver) {
+        ended(loop ? "loop" : moveOf(p), !loop && p != null && p.tools != null ? p.tools.moves : null, ok, handedOver);
+    }
+
     static void ended(String move, List<String> tools, boolean ok, boolean handedOver) {
         if (ok && handedOver) heard(move, tools);
     }

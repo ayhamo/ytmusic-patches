@@ -55,6 +55,21 @@ public class AutoToolsTest {
         assertTrue(Planner.avoidedTool("looping"));
     }
 
+    /** The blend planned for a pair that plays a loop mix isn't heard: its tools don't count. */
+    @Test
+    public void aLoopMixHasNoToolsOfTheBlendBehindIt() {
+        Planner.forgetMoves();
+        Planner.Plan p = new Planner.Plan();
+        p.style = "blend";
+        p.tools = new Planner.Tools();
+        p.tools.moves.add("rise");
+        Planner.ended(p, true, true, true);
+        assertEquals(Collections.singletonList("loop"), Planner.recentMoves());
+        assertFalse(Planner.heardLast("rise"));
+        Planner.ended(p, false, true, true);
+        assertTrue(Planner.heardLast("rise"));
+    }
+
     @Test
     public void theMixIsOverAtItsWindowsEnd() {
         assertTrue(Automix.windowOpen(11.99, 12));

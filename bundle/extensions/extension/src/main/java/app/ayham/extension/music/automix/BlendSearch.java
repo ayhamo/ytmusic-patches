@@ -95,8 +95,8 @@ final class BlendSearch {
         List<Spot> spots = new ArrayList<>();
         double level = Planner.usualLevel(cur);
         if (!(level > 0)) return spots;
-        double dur = cur.durationSec, end = Planner.audibleEnd(cur, level), cap = Math.min(next.durationSec * Planner.MAX_IN_SKIP, MAX_IN_SEC);
-        Song a = new Song(cur, sung.out, dur, level), b = new Song(next, sung.in, Math.min(next.durationSec, cap + 90), Planner.usualLevel(next));
+        double dur = cur.durationSec, end = Planner.audibleEnd(cur, level), lastIn = Math.min(next.durationSec * Planner.MAX_IN_SKIP, MAX_IN_SEC) + 1e-6;
+        Song a = new Song(cur, sung.out, dur, level), b = new Song(next, sung.in, Math.min(next.durationSec, lastIn + 90), Planner.usualLevel(next));
         double first = tg.downbeatSec, full = Planner.fullEnergyPhrase(next, tg);
         double window = Planner.ENERGY_WINDOW_BEATS * g.beatSec;
         boolean calm = Planner.energyShare(cur, dur - g.barSec - window, dur - g.barSec) < Planner.CALM_ENERGY
@@ -112,6 +112,8 @@ final class BlendSearch {
             // (a length the user set is only bound by the songs' ends)
             if (set <= 0 && (bars > grid || span > MAX_SEC || span > next.durationSec * Planner.MAX_NEXT_SHARE)) continue;
             Map<Double, Double> entries = new LinkedHashMap<>();
+            // (the blend ends before the next song does: a long length set doesn't fit every entry of a short one)
+            double cap = Math.min(lastIn, next.durationSec - 0.3 - span * inPerOut);
             double landing = full - span * inPerOut;
             entry(entries, landing, ON_FULL_ENERGY, first, cap);
             entry(entries, first, ON_FIRST_DOWNBEAT, first, cap);
@@ -138,7 +140,7 @@ final class BlendSearch {
     }
 
     private static void entry(Map<Double, Double> entries, double at, double bonus, double first, double cap) {
-        if (at < first - 1e-6 || at > cap + 1e-6) return;
+        if (at < first - 1e-6 || at > cap) return;
         entries.merge(Math.max(0, at), bonus, Math::max);
     }
 

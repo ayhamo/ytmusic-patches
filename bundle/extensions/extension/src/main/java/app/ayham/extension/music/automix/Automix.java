@@ -1848,8 +1848,7 @@ public final class Automix {
             else if (e.m.inId.equals(cameId)) cameTo = Math.max(cameAt, positionMs() / 1000.0);
             if (why != null && !why.equals("stale") && !why.equals("built too late")) Log.i(TAG, "mix ended" + (ok ? "" : ": " + why));
             // the moves heard, for "no effect three times running": only a mix that played to its end counts
-            Planner.ended(e.m.loopPlan != null ? "loop" : Planner.moveOf(e.m.plan),
-                    e.m.loopPlan == null && e.m.plan != null && e.m.plan.tools != null ? e.m.plan.tools.moves : null, ok, e.handedOver());
+            Planner.ended(e.m.plan, e.m.loopPlan != null, ok, e.handedOver());
             if (amx.id.equals(e.m.outId)) {
                 amx.state = stateAfterMix(e.tookOverOnce(), ok, e.calledOffByListener(), e.askedNext());
                 if (amx.state.equals("idle") && e.tookOverOnce()) Log.i(TAG, "the listener called the mix off on " + amx.id + ": planned again from where it is");

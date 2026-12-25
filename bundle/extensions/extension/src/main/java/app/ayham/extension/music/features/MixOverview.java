@@ -973,6 +973,7 @@ final class MixOverview {
         if (!p.equals("custom")) RollEdit.presetPicked(o, p.equals("auto"));
         o.family = null;
         if (p.equals("custom")) {
+            keepPlace(Automix.overview(), o);
             String[] l = lanesNow(o);
             for (int k = 0; k < l.length; k++) o.setLane(k, l[k]);
         }
@@ -1006,6 +1007,7 @@ final class MixOverview {
     private static void applyLane(MixOverride o, int lane, String shape) {
         MixOverride roll = rollSeed(Automix.overview(), o);
         if (roll != null) o = roll;
+        else keepPlace(Automix.overview(), o);
         String[] l = lanesNow(o);
         l[lane] = shape;
         o.family = null;
@@ -1125,8 +1127,29 @@ final class MixOverview {
     private static void saveDrawing(Overview s, int lane, MixOverride.Drawing d) {
         MixOverride o = s.override;
         int bars = DrawEdit.barsToSave(o != null ? o.bars : 0, s.plan.bars, s.plan.style);
-        undo.push(s.pairKey, o, bars);
-        save(s.pairKey, DrawEdit.withDrawing(o, lanesNow(o), lane, d, bars));
+        MixOverride c = DrawEdit.withDrawing(o, lanesNow(o), lane, d, bars), at = o != null ? o.copy() : new MixOverride();
+        boolean placed = keepPlace(s, at);
+        if (placed) {
+            c.out = at.out;
+            c.in = at.in;
+        }
+        undo.push(s.pairKey, o, bars, placed ? at : null);
+        save(s.pairKey, c);
+    }
+
+    /**
+     * The first change of the lanes keeps the mix where it is shown, at the length shown (editor.md §7): a
+     * Custom mix is never searched, so without its place it would move to the song's natural end. [o]: the
+     * override before the change. False: Custom or placed already, no length in bars, or mixing now.
+     */
+    static boolean keepPlace(Overview s, MixOverride o) {
+        if ("custom".equals(o.preset) || o.out != null || o.in != null || !windowEditable(s)) return false;
+        int bars = DrawEdit.barsToSave(0, s.plan.bars, s.plan.style);
+        if (bars == 0) return false;
+        o.out = positionOf(s, true, s.plan.mixOutTrackTime, false, false);
+        o.in = positionOf(s, false, s.plan.mixInTrackTime, false, false);
+        if (o.bars == 0) o.bars = bars;
+        return true;
     }
 
     private static void undoDraw() {

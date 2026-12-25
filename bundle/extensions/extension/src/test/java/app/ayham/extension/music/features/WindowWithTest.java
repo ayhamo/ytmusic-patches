@@ -1,8 +1,10 @@
 package app.ayham.extension.music.features;
 
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertSame;
+import static org.junit.Assert.assertTrue;
 
 import app.ayham.extension.music.automix.MixOverride;
 import app.ayham.extension.music.automix.Overview;
@@ -62,6 +64,30 @@ public class WindowWithTest {
         o.bars = bars;
         MixOverview.windowWith(s, o, true, new MixOverride.Position(90, 0, 0, 178.5));
         return o.bars;
+    }
+
+    /** The first change of the lanes saves the place and the length shown; a Custom or placed mix is left as it is. */
+    @Test
+    public void theFirstLaneChangeKeepsThePlaceShown() {
+        Overview s = overview();
+        s.editable = true;
+        s.toId = "b";
+        s.plan.style = "filter";
+        s.plan.bars = 8;
+        MixOverride o = new MixOverride();
+        assertTrue(MixOverview.keepPlace(s, o));
+        assertEquals(180.25, o.out.sec, 1e-9);
+        assertEquals(12.5, o.in.sec, 1e-9);
+        assertEquals(8, o.bars);
+        assertFalse("placed already", MixOverview.keepPlace(s, o));
+        MixOverride custom = new MixOverride();
+        custom.preset = "custom";
+        assertFalse(MixOverview.keepPlace(s, custom));
+        s.plan.style = "crossfade";
+        assertFalse("a fade", MixOverview.keepPlace(s, new MixOverride()));
+        s.plan.style = "blend";
+        s.editable = false;
+        assertFalse("mixing now", MixOverview.keepPlace(s, new MixOverride()));
     }
 
     @Test

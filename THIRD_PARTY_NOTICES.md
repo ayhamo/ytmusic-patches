@@ -6,7 +6,7 @@ This project is licensed under the GPL-3.0 (`LICENSE`). It contains or is based 
 |---|---|---|---|
 | Morphe patches and patches template | build setup; the patches call Morphe's code in the app | GPL-3.0, with the terms in `NOTICE` | https://github.com/MorpheApp/morphe-patches |
 | AutoMix (heydavidf), the base of Automix, through the YT Music Extension | `extension/music/automix/` (ported and changed) | AGPL-3.0 | https://github.com/heydavidf/automix |
-| Metrolist | in `extension/music/features/` (ported and changed): the Spotify canvas lookup (`SpotifyCanvas`), the artist picture and video lookup (`ArtistHeader`), the full-screen art's zoom and fade bounds (`ArtBleed`, `FullArt`), black bar removal (`AnimatedCover`), reading the saved canvas order (`CanvasSettings`) | GPL-3.0 | https://github.com/MetrolistGroup/Metrolist |
+| Metrolist | in `extension/music/features/` (ported and changed): the Spotify canvas lookup (`SpotifyCanvas`), the artist picture and video lookup (`ArtistHeader`), the full-screen art's zoom and fade bounds (`ArtBleed`, `FullArt`), black bar removal (`AnimatedCover`), how the canvas sources that are on are saved (`CanvasSettings`) | GPL-3.0 | https://github.com/MetrolistGroup/Metrolist |
 | Prism | in `extension/music/features/` (ported and changed): choosing the music video and its loop (`VideoCanvas`, `ClipGate`, `ClipJudge`), the best part (`BestPart`), the Apple album page lookup (`AppleCanvas`) | GPL-3.0 | https://github.com/Yigder/Prism |
 | Essentia | `EssentiaKey.java`, a Java port of its key finder | AGPL-3.0 | https://github.com/MTG/essentia |
 | Beat This! (`final0`, int8 ONNX) | `beat_this_final0_q8.onnx` | MIT | https://github.com/CPJKU/beat_this |

@@ -95,7 +95,7 @@ Run the Python tests from the main folder with `python -m unittest discover -s t
 
 Added in this project (licence texts in [`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md)):
 
-- [Metrolist](https://github.com/MetrolistGroup/Metrolist) (GPL-3.0): the Spotify canvas lookup, the artist picture and video lookup, the full-screen art's zoom and fade bounds, black bar removal on video covers, and reading the saved canvas order
+- [Metrolist](https://github.com/MetrolistGroup/Metrolist) (GPL-3.0): the Spotify canvas lookup, the artist picture and video lookup, the full-screen art's zoom and fade bounds, black bar removal on video covers, and how the canvas sources that are on are saved
 - [Prism](https://github.com/Yigder/Prism) (GPL-3.0): choosing the music video and its loop, the best part of a song, and the Apple album page lookup
 - [AutoMix](https://github.com/heydavidf/automix) by heydavidf (AGPL-3.0): the base of Automix
 - Song analysis: [Beat This!](https://github.com/CPJKU/beat_this) and [ONNX Runtime](https://github.com/microsoft/onnxruntime) (MIT), [FireRedVAD](https://github.com/FireRedTeam/FireRedVAD) (Apache-2.0), [Essentia](https://github.com/MTG/essentia) (AGPL-3.0)

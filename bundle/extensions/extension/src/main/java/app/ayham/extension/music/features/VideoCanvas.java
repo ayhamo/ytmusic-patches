@@ -25,17 +25,18 @@ import java.util.List;
 import java.util.Locale;
 
 /**
- * Canvas from the song's music video (Metrolist's pipeline, Prism's video and part picking): a video
- * search scored by Prism's rules gives the video, its "Most replayed" curve picks the part, and only the DASH
+ * Canvas from the song's music video: a video search scored by title, channel and length gives the video, its "Most replayed" curve picks the part, and only the DASH
  * fragments of that part are fetched (visionOS player URLs need no signature solving), then remuxed
  * into a small self-contained MP4 that loops muted over the art.
+ * Adapted from Prism: the video choice (MusicVideoMatch, ClipFinder), the storyboard's reading
+ * (Storyboard) and the part (partStart and peakMs, its BestPart).
  */
 final class VideoCanvas {
     private static final String TAG = "Ayham";
     static final double CLIP_SEC = 8;
     /** The height of the small copy the second look reads. */
     private static final int LOOK_PX = 240;
-    /** Fewer preview frames than this can't tell a still from a moving video (Prism's ClipFinder). */
+    /** Fewer preview frames than this can't tell a still from a moving video. */
     private static final int MIN_FRAMES = 8;
     private static final String WEB_NEXT = "https://www.youtube.com/youtubei/v1/next?prettyPrint=false";
     private static final String VISION = "https://www.youtube.com/youtubei/v1/";
@@ -103,7 +104,7 @@ final class VideoCanvas {
         File out = new File(canvas, "mv_" + songId + (height > 0 ? "_q" + height : "") + (full ? "_full" : "")
                 + (ch == null ? "" : ch.keySuffix()) + ".mp4");
 
-        // Prism's first look: the storyboard (bars, a still upload, the best window near the peak, the crop)
+        // the first look: the storyboard (bars, a still upload, the best window near the peak, the crop)
         long length = Math.round(dur * 1000);
         Board b = null;
         try {
@@ -169,7 +170,7 @@ final class VideoCanvas {
                 + String.format(Locale.ROOT, "%.1f", start) + " s of " + length / 1000 + " s ("
                 + (peak < 0 ? "no most-replayed peak" : String.format(Locale.ROOT, "most replayed at %.1f s", peak)) + "), found in " + (System.currentTimeMillis() - t0) + " ms");
 
-        // Prism's second look, on real frames (a small copy of the same seconds): end on a cut, no flashing;
+        // the second look, on real frames (a small copy of the same seconds): end on a cut, no flashing;
         // a part that flashes gives way to the next other part once, and if that flashes too, no canvas
         JSONObject low = pickFormat(player.optJSONObject("streamingData"), LOOK_PX);
         double end = start + CLIP_SEC;
@@ -257,7 +258,7 @@ final class VideoCanvas {
         }
     }
 
-    /** The storyboard's preview frames as grids (Prism's Storyboard, largest level, sheets up to 2 MB). */
+    /** The storyboard's preview frames as grids (largest level, sheets up to 2 MB). */
     static final class Board {
         List<int[]> frames = new ArrayList<>();
         long interval;
@@ -346,7 +347,7 @@ final class VideoCanvas {
 
     private static final String MUSIC_SEARCH = "https://music.youtube.com/youtubei/v1/search?prettyPrint=false";
     private static final String VIDEOS = "EgWKAQIQAWoMEA4QChADEAQQCRAF";
-    /** Never the song's video, whoever posted it (Prism's MusicVideoMatch). */
+    /** Never the song's video, whoever posted it. */
     private static final String[] NEVER = {"lyric", "lyrics", "letra", "letras", "paroles", "testo", "traducida", "traducción",
             "sub español", "subtitulad", "перевод", "текст",
             "karaoke", "instrumental", "reaction", "tutorial", "lesson", "guitar", "piano", "drum", "bass", "slowed", "sped up",
@@ -377,9 +378,9 @@ final class VideoCanvas {
     /**
      * canvas.md §5 rules 1-12: {videoId, title} of the song's video that passes the gate (ClipGate),
      * or null with why in why[0]. Not a song (a podcast episode, an upload, a live stream) is never
-     * looked up. Signed out, YouTube no longer pairs songs with their videos in `next`, so it is found as
-     * Prism does: a video search, then once more with "official video", and the first result its
-     * MusicVideoMatch takes ([pick]). [askedSec] 0: the song's length is unknown. Throws when nothing
+     * looked up. Signed out, YouTube no longer pairs songs with their videos in `next`, so it is found by
+     * a video search, then once more with "official video", and the first result
+     * [pick] takes. [askedSec] 0: the song's length is unknown. Throws when nothing
      * passed and an answer was missing: that is not "no video", which is kept for a day.
      */
     static String[] gatedVideo(String songId, String title, String artist, long askedSec, String[] why, CanvasChoices.Song ch) throws Exception {
@@ -585,7 +586,7 @@ final class VideoCanvas {
     }
 
     /**
-     * Prism's MusicVideoMatch.pick over search results {id, title, channel, length s} in order: the first
+     * Over the search results {id, title, channel, length s} in order: the first
      * one whose title is the song's and is never a lyric video, a lesson, a re-tuned copy and the like
      * (nor from a channel that only posts those, unless it is the artist's), posted by the artist (their
      * channel, its VEVO or "Official" one) or their record label, within LOOSE_S of the song and not
@@ -807,13 +808,13 @@ final class VideoCanvas {
         return null;
     }
 
-    /** Prism's BestPart: no part in the first 5 s (or 2 segments) or the last 30 s, none in a song under 60 s. */
+    /** No part in the first 5 s (or 2 segments) or the last 30 s, none in a song under 60 s. */
     private static final long PART_HEAD_MS = 5_000, PART_TAIL_MS = 30_000, MIN_SONG_MS = 60_000;
     private static final double MIN_RISE = 0.08, MIN_LIFT = 0.03, TREND_HALF_MS = 45_000, TREND_FLOOR = 0.05;
 
     /**
      * Where the most replayed stretch begins (s), or -1 when nothing stands out or the song is too short:
-     * Prism's BestPart.peakMs on the markers ({start s, length s, intensity} each, flattened), whose
+     * peakMs on the markers ({start s, length s, intensity} each, flattened), whose
      * segment is the median marker length. [dur] the song's length in s (0: the curve's own).
      */
     static double partStart(double[] heat, double dur) {
@@ -835,7 +836,7 @@ final class VideoCanvas {
     }
 
     /**
-     * Prism's BestPart.peakMs: each moment of a ~9 s smoothed curve against the median of the curve about
+     * The curve's peak: each moment of a ~9 s smoothed curve against the median of the curve about
      * 45 s either side (the opening segment left out); the biggest rise as a share over that trend (at
      * least 0.05) wins, ties to the earlier, between max(5 s, 2 segments) and 30 s before the end. None
      * under a rise of 0.08 or a lift of 0.03. Pulled back over the segments rising at least half as much,
@@ -1118,7 +1119,7 @@ final class VideoCanvas {
         }
 
         /**
-         * The video's player answer as YouTube's visionOS app (stream URLs need no signature solving), as Prism asks it.
+         * The video's player answer as YouTube's visionOS app (stream URLs need no signature solving).
          * Another visitor id is asked for once on the bot check and once on links that stop early.
          */
         private void ask() throws Exception {
@@ -1156,7 +1157,7 @@ final class VideoCanvas {
 
         /**
          * [part] from the video's links. YouTube refuses (403) every link of about one new visitor id in
-         * four, for every song, and the same link asked again stays refused (measured by Prism, 1.9.1):
+         * four, for every song, and the same link asked again stays refused:
          * the answer is asked for again as a new visitor. Any other error is not the id's.
          */
         double fetch(Part part) throws Exception {

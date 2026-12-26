@@ -23,9 +23,9 @@ import javax.crypto.Mac;
 import javax.crypto.spec.SecretKeySpec;
 
 /**
- * Spotify Canvas, Metrolist's DirectCanvasProvider (getSpotifyCanvas): an anonymous web-player token
+ * Spotify Canvas, adapted from Metrolist's DirectCanvasProvider (getSpotifyCanvas): an anonymous web-player token
  * (spotlib's Auth and Totp), Spotify's search (the pathfinder searchTopResultsList query),
- * Metrolist's match rules, and the canvas from pathfinder's "canvas" query (canvas.md §4 rule 5).
+ * the match rules, and the canvas from pathfinder's "canvas" query (canvas.md §4 rule 5).
  * With the listener's own Spotify sign-in (SpotifySession) the canvas is asked with their token
  * first, then anonymously (§4 rule 0). Only scdn.co media over https is taken (trustedMedia). The
  * clip is saved in the canvas cache. Off the main thread.
@@ -60,7 +60,7 @@ final class SpotifyCanvas {
 
     /**
      * The song's Canvas clip as a file in cacheDir/canvas, or null (no canvas, or no match). [album]
-     * (null) and [durationMs] (0) when unknown: Metrolist checks each only when both sides know it.
+     * (null) and [durationMs] (0) when unknown: each is checked only when both sides know it.
      */
     static File find(String title, String artist, String album, long durationMs, File cacheDir) throws Exception {
         return find(title, artist, album, durationMs, cacheDir, true);
@@ -108,7 +108,7 @@ final class SpotifyCanvas {
         return out;
     }
 
-    /** Metrolist's spotifyCanvas: the first matching track among the top 10 results that has a canvas. */
+    /** The first matching track among the top 10 results that has a canvas. */
     static String canvasUrl(String title, String artist, String album, long durationMs) throws Exception {
         String primary = artist.split("\\s*(,|&| x | X |\\bfeat\\.?|\\bft\\.?)\\s*")[0].trim();
         JSONObject vars = new JSONObject()
@@ -180,7 +180,7 @@ final class SpotifyCanvas {
         return canvasQuery(trackId, false);
     }
 
-    /** Pathfinder's "canvas" query (Metrolist 460a3168a): data.trackUnion.canvas.url when trusted. */
+    /** Pathfinder's "canvas" query: data.trackUnion.canvas.url when trusted. */
     private static String canvasQuery(String trackId, boolean signed) throws Exception {
         JSONObject answer = query("canvas", CANVAS_HASH, new JSONObject().put("trackUri", "spotify:track:" + trackId), signed);
         return canvasOf(app.ayham.extension.music.automix.Json.parse(answer.toString()));
@@ -369,7 +369,7 @@ final class SpotifyCanvas {
         return o instanceof String && trusted((String) o) ? (String) o : null;
     }
 
-    /** Metrolist's trustedMedia for Spotify: https on 443, no user info, a scdn.co host. */
+    /** Spotify's media only: https on 443, no user info, a scdn.co host. */
     static boolean trusted(String url) {
         if (url == null) return false;
         try {
@@ -399,7 +399,7 @@ final class SpotifyCanvas {
         return both.size() / (double) Math.max(x.size(), y.size());
     }
 
-    /** Metrolist's DirectCanvasProvider.matches: the artist (or the primary one) exactly, title words 75%, length within 10 s, album 50%. */
+    /** The match rules: the artist (or the primary one) exactly, title words 75%, length within 10 s, album 50%. */
     static boolean matches(String title, String artist, String album, long duration, String foundTitle, String foundArtist,
                            String foundAlbum, long foundDuration, String primary, String foundPrimary) {
         Set<String> want = words(artist), got = words(foundArtist), wantP = words(primary), gotP = words(foundPrimary);

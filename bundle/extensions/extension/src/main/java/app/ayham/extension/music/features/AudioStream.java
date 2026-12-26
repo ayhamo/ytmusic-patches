@@ -264,7 +264,7 @@ public final class AudioStream {
         return videoId != null && videoId.matches("[A-Za-z0-9_-]+");
     }
 
-    /** Visitor ids tried for one song: about one new id in four is refused (measured by Prism, 1.9.1), so a second can be too. */
+    /** Visitor ids tried for one song: about one new id in four is refused, so a second can be too. */
     private static final int MAX_IDS = 3;
 
     /** googlevideo refused a range (403). */

@@ -37,7 +37,7 @@ public class VideoCanvasTest {
 
     @Test
     public void withoutACurveThereIsNoPart() {
-        // Prism's BestPart: no curve, no part (the clip then takes the storyboard's choice)
+        // no curve, no part (the clip then takes the storyboard's choice)
         assertEquals(-1, VideoCanvas.partStart(null, 200), 1e-9);
     }
 

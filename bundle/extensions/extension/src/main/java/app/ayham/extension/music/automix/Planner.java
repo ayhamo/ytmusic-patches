@@ -1925,7 +1925,7 @@ public final class Planner {
             double stab = Math.max(steady.applyAsDouble(p[0] - ANCHOR_SIDE_SEC), steady.applyAsDouble(p[0]));
             cands.add(new Cand("change", end, end, clamp(p[1] * 0.65 + grid * 0.2 + stab * 0.15, 0, 1), stab));
         }
-        // the outro (its start adapted from Prism's SongShape.outroStartMs): energy over 3 s under 0.6 of the body's median to the end, 6 s or
+        // the outro, walking back from the end: energy over 3 s under 0.6 of the song's median to the end, 6 s or
         // more; the blend ENDS on the phrase that opens it (else the first beat in it), so the next song
         // is in by the time the playing one drops. Its music doesn't count as cut.
         List<Double> sl = new ArrayList<>();

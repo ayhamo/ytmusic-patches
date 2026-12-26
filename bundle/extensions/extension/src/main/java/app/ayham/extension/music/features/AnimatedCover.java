@@ -901,7 +901,7 @@ final class AnimatedCover {
     private static void fit() {
         if (view == null || videoW == 0 || videoH == 0 || view.getWidth() == 0) return;
         float vw = view.getWidth(), vh = view.getHeight();
-        if (FullArt.on() && FullArt.clipMode() && FullArt.bannerSide() > 0 && metrolistFit(vw, vh)) return;
+        if (FullArt.on() && FullArt.clipMode() && FullArt.bannerSide() > 0 && clipFit(vw, vh)) return;
         if (fitWas[4] != 0) cardFit = null; // coming back from the full-screen fit: set the card's again
         fitWas[4] = 0; // the card's crop: the full-screen one is set again when it comes back
         String path = playingUrl == null ? null : playingUrl.startsWith("file://") ? playingUrl.substring(7) : playingUrl;
@@ -942,7 +942,7 @@ final class AnimatedCover {
      * Full-screen art: the clip in its place (videoRect), seen through the banner (our
      * view sits in YT's card, scaled up as the banner): the screen rect taken into the view's own px.
      */
-    private static boolean metrolistFit(float vw, float vh) {
+    private static boolean clipFit(float vw, float vh) {
         View root = view.getRootView();
         android.graphics.RectF r = videoRect(root.getWidth(), root.getHeight());
         if (r == null) return false;

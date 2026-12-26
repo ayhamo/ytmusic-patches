@@ -4,7 +4,7 @@ import java.util.ArrayList;
 import java.util.List;
 
 /**
- * The canvas judging, adapted from Prism's FrameJudge (on the storyboard) and ClipRefine (on the clip's own frames), as
+ * The canvas judging, adapted from Prism's Grid and FrameJudge (on the storyboard) and ClipRefine (on the clip's own frames), as
  * plain arithmetic on small grey grids so it is tested without a phone.
  *
  * <p>Storyboard: black bars, a still upload, every ~8 s window scored by its movement (some, not
@@ -12,7 +12,7 @@ import java.util.List;
  * near YouTube's "Most replayed" peak is taken first, else near the chorus, else the middle third,
  * else the best; the crop goes where the detail and movement are. Real frames: where the video cuts, the loop
  * ending on its last cut 5 to 9 s in, and the flash guard (more than three flashes in a second over
- * a quarter of the picture is never shown).
+ * a quarter of the picture is never shown; the limits are WCAG 2.0's).
  */
 final class ClipJudge {
     static final int W = 32, H = 18;

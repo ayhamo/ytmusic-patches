@@ -28,8 +28,8 @@ import java.util.Locale;
  * Canvas from the song's music video: a video search scored by title, channel and length gives the video, its "Most replayed" curve picks the part, and only the DASH
  * fragments of that part are fetched (visionOS player URLs need no signature solving), then remuxed
  * into a small self-contained MP4 that loops muted over the art.
- * Adapted from Prism: the video choice (MusicVideoMatch, ClipFinder), the storyboard's reading
- * (Storyboard) and the part (partStart and peakMs, its BestPart).
+ * Adapted from Prism: the video choice (MusicVideoMatch, ClipFinder)
+ * and the part (partStart and peakMs, its BestPart).
  */
 final class VideoCanvas {
     private static final String TAG = "Ayham";

@@ -12,6 +12,7 @@ import org.json.JSONObject;
 import java.io.ByteArrayOutputStream;
 import java.io.File;
 import java.io.FileOutputStream;
+import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
 import java.net.HttpURLConnection;
@@ -32,12 +33,18 @@ import java.util.Locale;
 final class VideoCanvas {
     private static final String TAG = "Ayham";
     static final double CLIP_SEC = 8;
+    /** The height of the small copy the second look reads. */
+    private static final int LOOK_PX = 240;
     /** Fewer preview frames than this can't tell a still from a moving video (Prism's ClipFinder). */
     private static final int MIN_FRAMES = 8;
     private static final String WEB_NEXT = "https://www.youtube.com/youtubei/v1/next?prettyPrint=false";
     private static final String VISION = "https://www.youtube.com/youtubei/v1/";
     private static final String VISION_VERSION = "1.02";
-    private static volatile String visitor;
+    /** The visitor id in use, for every song until YouTube refuses it; read and changed under VISITOR_LOCK. */
+    private static String visitor;
+    private static final Object VISITOR_LOCK = new Object();
+    /** Visitor ids tried for one video before giving up. */
+    static final int MAX_IDS = 3;
     /** What is read into memory (a player answer, a storyboard sheet, the stream's index): far over any real one. */
     private static final long READ_CAP = 16L * 1024 * 1024;
     /** One cut's fragments, written to a file: a Full video's whole 1080p stream (a few hundred MB for a long one) fits. */
@@ -74,7 +81,8 @@ final class VideoCanvas {
             if (!ClipGate.RESTRICTED.equals(why[0])) noVideo[0] = true;
             return null;
         }
-        JSONObject player = visionPlayer(video[0]);
+        Links links = new Links(video[0]);
+        JSONObject player = links.player;
         String status = player.optJSONObject("playabilityStatus") == null ? "" : player.getJSONObject("playabilityStatus").optString("status");
         if (!"OK".equals(status)) {
             Log.i(TAG, "canvas video: " + video[0] + " not playable (" + status + ")");
@@ -163,7 +171,7 @@ final class VideoCanvas {
 
         // Prism's second look, on real frames (a small copy of the same seconds): end on a cut, no flashing;
         // a part that flashes gives way to the next other part once, and if that flashes too, no canvas
-        JSONObject low = pickFormat(player.optJSONObject("streamingData"), 240);
+        JSONObject low = pickFormat(player.optJSONObject("streamingData"), LOOK_PX);
         double end = start + CLIP_SEC;
         if (full) {
             // Full video: the whole of it, from its start
@@ -171,7 +179,7 @@ final class VideoCanvas {
             end = length / 1000.0;
         } else if (low != null) {
             for (int attempt = 0; attempt < 2; attempt++) {
-                double e = refine(low, start, canvas);
+                double e = refine(links, start, canvas);
                 if (e > 0) {
                     end = e;
                     break;
@@ -191,7 +199,7 @@ final class VideoCanvas {
                 end = start + CLIP_SEC; // the window moved: its end with it
             }
         }
-        double from = cut(f, start, end, canvas, out); // the loop starts on the key frame at or before [start]
+        double from = cut(links, want, start, end, canvas, out); // the loop starts on the key frame at or before [start]
         try (java.io.FileWriter w = new java.io.FileWriter(new File(canvas, out.getName().substring(0, out.getName().length() - 4) + ".crop"))) {
             w.write(String.format(Locale.ROOT, "%.3f %.3f %.3f %.3f %.3f", crop, bars[0], bars[1], bars[2], bars[3]));
         }
@@ -310,10 +318,10 @@ final class VideoCanvas {
      * The loop's end (video seconds; on a cut 5 to 9 s in, else 8 s), from a small copy of the
      * same seconds read frame by frame; -1 when it flashes, 0 when the frames could not be read.
      */
-    private static double refine(JSONObject low, double start, File dir) {
+    private static double refine(Links links, double start, File dir) {
         File tmp = new File(dir, "judge.mp4");
         try {
-            double key = cut(low, start, start + CLIP_SEC + 2, dir, tmp);
+            double key = cut(links, LOOK_PX, start, start + CLIP_SEC + 2, dir, tmp);
             List<int[]> fr = new ArrayList<>();
             List<Long> tl = new ArrayList<>();
             ClipFrames.read(tmp, fr, tl);
@@ -429,7 +437,7 @@ final class VideoCanvas {
                 ClipGate.Video v = null;
                 try {
                     JSONObject d = musicPlayer(id).optJSONObject("videoDetails");
-                    final JSONObject vp = visionPlayer(id);
+                    final JSONObject vp = new Links(id).player;
                     v = new ClipGate.Video();
                     v.type = d == null ? "" : d.optString("musicVideoType");
                     v.title = d != null && !d.optString("title").isEmpty() ? d.optString("title") : titles.get(id);
@@ -880,6 +888,15 @@ final class VideoCanvas {
         return v / Math.max(trend, TREND_FLOOR) - 1;
     }
 
+    /** One part of the stream nearest [want] px, asked again as a new visitor when its link is refused. */
+    private static double cut(Links links, int want, double start, double end, File dir, File out) throws Exception {
+        return links.fetch(player -> {
+            JSONObject f = pickFormat(player.optJSONObject("streamingData"), want);
+            if (f == null) throw new Exception("no H.264 DASH stream in the new answer");
+            return cut(f, start, end, dir, out);
+        });
+    }
+
     /**
      * Fetches the fragments holding [start, end] (video seconds) and writes them as one MP4 starting
      * at 0; returns the video time (s) of its first frame, the key frame at or before [start].
@@ -1059,14 +1076,17 @@ final class VideoCanvas {
     }
 
     /** Bytes [from, to] of the stream into [o], at most [max] of them. */
-    private static void get(String url, long from, long to, OutputStream o, long max) throws Exception {
+    static void get(String url, long from, long to, OutputStream o, long max) throws Exception {
         HttpURLConnection c = (HttpURLConnection) new URL(url + "&range=" + from + "-" + to).openConnection();
         try {
             c.setConnectTimeout(10_000);
             c.setReadTimeout(20_000);
             c.setRequestProperty("User-Agent", userAgent());
             int code = c.getResponseCode();
-            if (code >= 400) throw new Exception("HTTP " + code + " for bytes " + from + "-" + to);
+            if (code >= 400) {
+                String m = "HTTP " + code + " for bytes " + from + "-" + to;
+                throw code == HttpURLConnection.HTTP_FORBIDDEN ? new AudioStream.Refused(m) : new IOException(m);
+            }
             try (InputStream in = c.getInputStream()) {
                 HlsClip.capped(in, o, max);
             }
@@ -1080,22 +1100,76 @@ final class VideoCanvas {
         return "com.google.visionosyoutube/" + VISION_VERSION + " (RealityDevice14,1; U; CPU visionOS 26_6_1 like Mac OS X; en_US) gzip";
     }
 
-    /** The video's player answer as YouTube's visionOS app (stream URLs need no signature solving), as Prism asks it. */
-    private static JSONObject visionPlayer(String videoId) throws Exception {
-        JSONObject body = new JSONObject().put("videoId", videoId).put("contentCheckOk", true).put("racyCheckOk", true);
-        JSONObject r = visionPost("player", body, visitor());
-        JSONObject ps = r.optJSONObject("playabilityStatus");
-        if (ps != null && "LOGIN_REQUIRED".equals(ps.optString("status")) && ps.optString("reason").toLowerCase(Locale.ROOT).contains("bot")) {
-            visitor = null;
-            r = visionPost("player", body, visitor());
+    /** Fetches something from the links of a player answer. */
+    interface Part {
+        double from(JSONObject player) throws Exception;
+    }
+
+    /** A video's player answer and the visitor id it was asked with: its links work, or are refused, with that id. */
+    static final class Links {
+        private final String videoId;
+        private String askedWith;
+        private int ids;
+        JSONObject player;
+
+        Links(String videoId) throws Exception {
+            this.videoId = videoId;
+            ask();
         }
-        // Morphe 2.7.0: this visitor id's streams stop after about a minute; another id, asked for once
-        if (stopsEarly(r)) {
-            Log.i(TAG, "canvas video: the visitor id's streams stop early (pcm2), asking with another");
-            visitor = null;
-            r = visionPost("player", body, visitor());
+
+        /**
+         * The video's player answer as YouTube's visionOS app (stream URLs need no signature solving), as Prism asks it.
+         * Another visitor id is asked for once on the bot check and once on links that stop early.
+         */
+        private void ask() throws Exception {
+            post();
+            JSONObject ps = player.optJSONObject("playabilityStatus");
+            if (ps != null && "LOGIN_REQUIRED".equals(ps.optString("status")) && ps.optString("reason").toLowerCase(Locale.ROOT).contains("bot") && forget()) {
+                post();
+            }
+            // Morphe 2.7.0: this visitor id's streams stop after about a minute
+            if (stopsEarly(player) && forget()) {
+                Log.i(TAG, "canvas video: the visitor id's streams stop early (pcm2), asking with another");
+                post();
+            }
         }
-        return r;
+
+        private void post() throws Exception {
+            String id = visitor();
+            JSONObject answer = vision.post("player", new JSONObject().put("videoId", videoId).put("contentCheckOk", true).put("racyCheckOk", true), id);
+            // both or neither: after a failed request the old links stay with their own id
+            askedWith = id;
+            player = answer;
+            ids++;
+        }
+
+        /**
+         * Drops the visitor id this answer was asked with, unless another thread has taken a new one
+         * already; whether this video may be asked for with another.
+         */
+        private boolean forget() {
+            synchronized (VISITOR_LOCK) {
+                if (askedWith.equals(visitor)) visitor = null;
+            }
+            return ids < MAX_IDS;
+        }
+
+        /**
+         * [part] from the video's links. YouTube refuses (403) every link of about one new visitor id in
+         * four, for every song, and the same link asked again stays refused (measured by Prism, 1.9.1):
+         * the answer is asked for again as a new visitor. Any other error is not the id's.
+         */
+        double fetch(Part part) throws Exception {
+            while (true) {
+                try {
+                    return part.from(player);
+                } catch (AudioStream.Refused e) {
+                    if (!forget()) throw e;
+                    Log.i(TAG, "canvas video: " + videoId + ": " + e.getMessage() + ", asking again with a new visitor id");
+                    ask();
+                }
+            }
+        }
     }
 
     /** Whether the answer's stream links are marked pcm2=yes (YouTube then serves only about their first minute). */
@@ -1114,13 +1188,29 @@ final class VideoCanvas {
     }
 
     private static String visitor() throws Exception {
-        if (visitor == null) {
-            JSONObject r = visionPost("visitor_id", new JSONObject(), null);
-            JSONObject rc = r.optJSONObject("responseContext");
-            visitor = rc == null ? null : rc.optString("visitorData", null);
-            if (visitor == null) throw new Exception("no visitor id");
+        synchronized (VISITOR_LOCK) {
+            if (visitor == null) {
+                JSONObject rc = vision.post("visitor_id", new JSONObject(), null).optJSONObject("responseContext");
+                String id = rc == null ? "" : rc.optString("visitorData");
+                if (id.isEmpty()) throw new Exception("no visitor id");
+                visitor = id;
+            }
+            return visitor;
         }
-        return visitor;
+    }
+
+    /** YouTube's API as the visionOS app; the tests put their own here. */
+    interface Vision {
+        JSONObject post(String endpoint, JSONObject body, String visitor) throws Exception;
+    }
+
+    static volatile Vision vision = VideoCanvas::visionPost;
+
+    /** For the tests: the next request takes a new visitor id. */
+    static void resetVisitor() {
+        synchronized (VISITOR_LOCK) {
+            visitor = null;
+        }
     }
 
     private static JSONObject visionPost(String endpoint, JSONObject body, String visitor) throws Exception {

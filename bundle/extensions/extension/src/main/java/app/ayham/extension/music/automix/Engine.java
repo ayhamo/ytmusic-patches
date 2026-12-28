@@ -360,6 +360,12 @@ final class Engine {
                 Log.w(TAG, String.format(Locale.US, "mix not built: the next song is decoded to %.1f s, its player takes over at %.1f s", e.inRegionEnd - m.in.cueShift, m.in.trackAt(m.elementAt)));
                 return null;
             }
+            // the songs' voice and drums, made on a PC (MixParts), over the songs' own sound
+            if (m.parts != null && !e.layParts(ro, ri)) {
+                m.parts.broken = true;
+                Log.w(TAG, "mix not built: its voice and drum parts don't fit it: whole songs play");
+                return null;
+            }
             double t = m.elementAt;
             while (m.in.deckAt(t) < e.inRegionEnd - 2 && t < m.elementAt + 120) t += 0.25;
             e.deadline = t;
@@ -375,6 +381,34 @@ final class Engine {
             if (hOut != 0) LoopMixRenderer.nativeDestroy(hOut);
             if (hIn != 0) LoopMixRenderer.nativeDestroy(hIn);
             return null;
+        }
+    }
+
+    /** The drums of each song drawn beside it (MixParts), and the mix frames they start and stop at. */
+    private float[] drumsOut, drumsIn;
+    private long drumsOutFrom, drumsOutTo, drumsInFrom, drumsInTo;
+
+    /** The mix's parts over the decks' lines [ro] and [ri]; false: they don't fit, or their file is unreadable. */
+    private boolean layParts(Region ro, Region ri) {
+        try {
+            MixParts.Row p = m.parts;
+            if (p.out != null) {
+                if (!MixParts.lay(m, m.out, ro, p.out, MixParts.load(p, p.out.tape), false)) return false;
+                if (p.out.drums != null) drumsOut = MixParts.load(p, p.out.drums);
+                drumsOutFrom = Math.round((m.t0 + p.out.at) * SR);
+                drumsOutTo = Math.round(MixParts.end(m, p.out, false) * SR);
+            }
+            if (p.in != null) {
+                if (!MixParts.lay(m, m.in, ri, p.in, MixParts.load(p, p.in.tape), true)) return false;
+                if (p.in.drums != null) drumsIn = MixParts.load(p, p.in.drums);
+                drumsInFrom = Math.round((m.t0 + p.in.at) * SR);
+                drumsInTo = Math.round(MixParts.end(m, p.in, true) * SR);
+            }
+            Log.i(TAG, "mix decks: with voice and drum parts");
+            return true;
+        } catch (Throwable t) {
+            Log.w(TAG, "the parts are unreadable", t);
+            return false;
         }
     }
 
@@ -843,11 +877,11 @@ final class Engine {
      * A deck held to ±1 before its level, as YT's own decoder holds a song: a lossy file's overs then
      * peak where YT's player would (its volume), not at full scale.
      */
-    static void clamp(float[] b) {
+    static void clamp(float[] b, float most) {
         for (int i = 0; i < b.length; i++) {
             float v = b[i];
-            if (v > 1f) b[i] = 1f;
-            else if (v < -1f) b[i] = -1f;
+            if (v > most) b[i] = most;
+            else if (v < -most) b[i] = -most;
             else if (v != v) b[i] = 0f; // a NaN: silence, not poison for the limiter and the track
         }
     }
@@ -865,6 +899,8 @@ final class Engine {
         // before the filters and the echo: one NaN or Inf in their state would stay there for the mix
         finite(bo);
         finite(bi);
+        if (drumsOut != null) MixParts.addDrums(bo, BLOCK, f, drumsOut, drumsOutFrom, drumsOutTo);
+        if (drumsIn != null) MixParts.addDrums(bi, BLOCK, f, drumsIn, drumsInFrom, drumsInTo);
         // B's late entry (mix-file.md rule 2): nothing of the next song before its start, filters and
         // sends included; then up to the curve within LATE_RISE_SEC
         if (m.inStart > 0 && f < (m.inStart + LATE_RISE_SEC) * SR) {
@@ -878,8 +914,9 @@ final class Engine {
         if (echo != null) echo.run(bo, f);
         shape(m.in, fIn, bi, f, m.mid, bandIn);
         // after the filters: even at rest the 20 Hz high-pass and 20 kHz low-pass push a peak over 1
-        clamp(bo);
-        clamp(bi);
+        // (voice and drum parts add up to more than full scale on purpose: the limiter brings them down, not a cut)
+        clamp(bo, m.parts != null && m.parts.out != null ? MixParts.LOUDEST : 1f);
+        clamp(bi, m.parts != null && m.parts.in != null ? MixParts.LOUDEST : 1f);
         double fs = fadeFrom;
         float lo = levelOutTarget * trimOut, li = levelInTarget * trimIn;
         if (Float.isNaN(levelOut)) {

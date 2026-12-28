@@ -990,7 +990,10 @@ public final class Automix {
         Planner.Settings s = settings();
         // the editor's override for this pair: Loop asks for the loop mix (planned as Auto besides);
         // anything else means no loop mix (crossfade.js: loopPicked, noLoop)
-        MixOverride ov = next == null ? null : override(id + ">" + next);
+        MixOverride whole = next == null ? null : override(id + ">" + next);
+        // drawn with the songs' voice and drums, and those are here (MixParts): that drawing plays
+        MixParts.Row drawnParts = MixParts.of(app, id + ">" + next, whole);
+        MixOverride ov = drawnParts != null ? drawnParts.play.copy() : whole;
         noTransition = ov != null && ov.noTransition();
         // each song's playlist speed (spotify-mixes.md rule 10); the loop mix has its own tempo: none then
         double sOut = songSpeed(id, next), sIn = next == null ? 1 : MixOverride.songSpeed(ov, null);
@@ -1001,6 +1004,10 @@ public final class Automix {
         double ends = songEnd(id, dur, ov);
         long planning = SystemClock.elapsedRealtime();
         Planner.Plan p = Planner.plan(s, id, next, from, to, ends, pos, pos + EARLIEST_LEAD, sung, pick, sOut, sIn);
+        if (drawnParts != null && !MixParts.fits(p)) {
+            drawnParts = null;
+            p = Planner.plan(s, id, next, from, to, songEnd(id, dur, whole), pos, pos + EARLIEST_LEAD, sung, whole, sOut, sIn);
+        }
         planning = SystemClock.elapsedRealtime() - planning;
         // a pair is looked at again when its lyrics arrive
         String pair = id + ">" + next + "|" + (sung.out != null ? "L" : "m") + (sung.in != null ? "L" : "m");
@@ -1036,6 +1043,8 @@ public final class Automix {
 
         amx.state = "building";
         building++;
+        MixParts.Row parts = drawnParts;
+        Planner.Plan planned = p;
         Song me = amx;
         int build = ++me.build;
         Object outPlayer = player;
@@ -1044,7 +1053,8 @@ public final class Automix {
             Mix mix;
             Engine built;
             try {
-                mix = loop ? Mix.loop(lp, id, inId, dur) : Mix.blend(kickLocked(p, id, inId), id, inId, dur);
+                mix = loop ? Mix.loop(lp, id, inId, dur) : Mix.blend(kickLocked(planned, id, inId), id, inId, dur);
+                mix.parts = parts;
                 built = Engine.build(app, mix, listener);
             } catch (Throwable t) {
                 Log.w(TAG, "mix build failed", t);

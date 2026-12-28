@@ -28,6 +28,8 @@ public final class Mix {
     public double t0, D;
     /** B's late entry (mix-file.md rule 2): the incoming deck is silent and unstarted before this mix second; 0: from t0. */
     public double inStart;
+    /** The songs' voice and drums this mix is drawn with (MixParts), or null: whole songs. */
+    MixParts.Row parts;
     /** The speed YT's player plays the next song at once it takes over: its playlist speed, else x1. */
     public double home = 1;
     /** YT moves to the next song; its player takes over from the incoming deck no earlier than [elementAt]. */

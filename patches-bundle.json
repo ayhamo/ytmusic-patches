@@ -1,7 +1,7 @@
 {
-  "created_at": "2026-12-26T20:52:30",
-  "description": "A small fix release for **YouTube Music 9.35.54** with **Morphe patches 2.8.0**, the same versions as before.\n\n**Fixed**\n- Fixed: music video loops could stop showing for every song until you restarted the app. This happened when YouTube refused the anonymous visitor ID the app was using. The app now gets a new one and tries again.\n- Fixed: Automix could give up too early when YouTube refused to send a song it needed to load or analyse. It now tries up to three times.\n\n**To update:** patch the same YouTube Music APK again with this version and Morphe patches 2.8.0, then install it over the old app. Your settings and mixes stay.\n\nIf you are coming from a version before 2.8.0, read the steps in the [2.8.0 release notes](https://github.com/ayhamo/ytmusic-patches/releases/tag/v2.8.0) first.\n\nTo check the download, compare it with the `.sha256` file next to it.",
-  "download_url": "https://github.com/ayhamo/ytmusic-patches/releases/download/v2.8.0.1/patches-2.8.0.1.mpp",
+  "created_at": "2026-12-28T10:25:54",
+  "description": "- Fixed: the Room equalizer could silence the music on Android 14 and older\n- Fixed: add-on songs could go silent with an equalizer preset on, on Android 14 and older. They now play a little quieter while a preset is on\n- Fixed: the volume could jump when a mix started with an equalizer preset on\n- Fixed: a cancelled mix could disturb the next one",
+  "download_url": "https://github.com/ayhamo/ytmusic-patches/releases/download/v2.8.0.2/patches-2.8.0.2.mpp",
   "signature_download_url": "",
-  "version": "2.8.0.1"
+  "version": "2.8.0.2"
 }

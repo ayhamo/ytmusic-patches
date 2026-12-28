@@ -1,7 +1,7 @@
 {
-  "created_at": "2026-12-28T10:25:54",
-  "description": "- Fixed: the Room equalizer could silence the music on Android 14 and older\n- Fixed: add-on songs could go silent with an equalizer preset on, on Android 14 and older. They now play a little quieter while a preset is on\n- Fixed: the volume could jump when a mix started with an equalizer preset on\n- Fixed: a cancelled mix could disturb the next one",
-  "download_url": "https://github.com/ayhamo/ytmusic-patches/releases/download/v2.8.0.2/patches-2.8.0.2.mpp",
+  "created_at": "2026-12-28T18:30:02",
+  "description": "- New: Automix v2 mixes can use only the voice or only the drums of a song. The sound for them comes in a `.zip` that you import under Mix files. The app only plays these sounds, it can't make them. Your `.json` mixes work as before\n- New: in an Automix v2 mix, the next song can play at a different speed after a jump, when the mix file sets one\n- Fixed: an effect still on at the end of an Automix v2 mix now fades out instead of stopping with a click",
+  "download_url": "https://github.com/ayhamo/ytmusic-patches/releases/download/v2.8.0.3/patches-2.8.0.3.mpp",
   "signature_download_url": "",
-  "version": "2.8.0.2"
+  "version": "2.8.0.3"
 }

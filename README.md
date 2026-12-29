@@ -51,7 +51,7 @@ With Morphe 2.8.0, YouTube Music streams with tokens from Morphe's own server. T
 - When the next song has a clear drop, the playing song's last beat can repeat faster and faster until the drop hits.
 - Uses Apple Music's beat, key and vocal data for a song when Apple has it.
 - **Transition editor:** set up the mix between two songs yourself, with waveforms, placement and curves.
-- **Mix files:** save your mixes as `.json`, load them again, or import mixes exported from Spotify.
+- **Mix files:** save your mixes as `.json`, load them again, or import mixes exported from Spotify. A mix can also come as a `.zip` with only the voice or the drums of a song; the app plays these, it can't make them.
 - **Best Mix:** reorders the upcoming songs so each one leads well into the next.
 
 ### Player

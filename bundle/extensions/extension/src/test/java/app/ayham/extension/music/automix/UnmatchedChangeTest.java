@@ -124,6 +124,47 @@ public class UnmatchedChangeTest {
         assertFalse(plan(song("a", 120, fades(190)), song("b", 80, LOUD), null, ov).segue);
     }
 
+    private static MixOverride placed(double out, double in) {
+        MixOverride ov = new MixOverride();
+        if (out >= 0) ov.out = window(out);
+        if (in >= 0) ov.in = window(in);
+        return ov;
+    }
+
+    private static MixOverride.Position window(double sec) {
+        return MixOverride.Position.secondsOnly(0, sec);
+    }
+
+    @Test
+    public void movedInTheEditorItKeepsItsLengthAndFaders() {
+        Analysis a = song("a", 120, fades(190)), b = song("b", 80, LOUD);
+        Planner.Plan own = plan(a, b), p = plan(a, b, null, placed(own.mixOutTrackTime - 1.23, 0.4));
+        assertTrue(p.toString(), p.segue && p.handoff && !p.fallback);
+        assertEquals(own.mixOutTrackTime - 1.23, p.mixOutTrackTime, 1e-6);   // not snapped to a downbeat
+        assertEquals(0.4, p.mixInTrackTime, 1e-6);
+        assertEquals(own.durationSec, p.durationSec, 1e-9);
+        Mix m = Mix.blend(p, "a", "b", 200);
+        assertTrue(m.in.gain.at(m.t0 + 0.02) > 0.99);
+        // the overview lets it go no further than the planner does
+        assertEquals(200 - 0.1 - own.durationSec, Planner.windowLimits(own, 200, 200, 26.5)[1], 1e-9);
+        // held inside the song; one already played: the planner's own
+        assertEquals(200 - 0.1 - own.durationSec, plan(a, b, null, placed(199.9, -1)).mixOutTrackTime, 1e-6);
+        assertEquals(own.mixOutTrackTime, plan(a, b, null, placed(5, -1)).mixOutTrackTime, 1e-6);
+    }
+
+    @Test
+    public void movedWithAChoiceOfItsOwnItIsAsPicked() {
+        Analysis a = song("a", 120, fades(190)), b = song("b", 80, LOUD);
+        MixOverride length = placed(180, -1), preset = placed(180, -1), match = placed(180, -1);
+        length.bars = 4;
+        preset.preset = "smooth";
+        match.beatMatch = "off";
+        for (MixOverride ov : new MixOverride[]{length, preset, match}) {
+            Planner.Plan p = plan(a, b, null, ov);
+            assertFalse(p.toString(), p.segue || p.handoff);
+        }
+    }
+
     @Test
     public void theLastLineIsSungToItsEnd() {
         Planner.Sung sung = new Planner.Sung();

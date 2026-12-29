@@ -1024,11 +1024,29 @@ public final class Planner {
      * the window and length asked for; with neither asked for, the plain crossfade at the song's end.
      */
     static Plan overlap(Analysis cur, Analysis next, Grid fromGrid, MixOverride ov, double earliest, String reason, List<String> warnings) {
+        return overlap(cur, next, fromGrid, ov, earliest, reason, warnings, null);
+    }
+
+    /** [auto]: Auto's own plan for the pair, where it can't be beat-matched; null: not asked. */
+    static Plan overlap(Analysis cur, Analysis next, Grid fromGrid, MixOverride ov, double earliest, String reason, List<String> warnings,
+                        java.util.function.Supplier<Plan> auto) {
         Plan base = fallback(cur, next, earliest, reason);
         MixOverride.Resolved outW = ov != null ? MixOverride.resolveWindow(ov.out, null) : null;
         MixOverride.Resolved inW = ov != null ? MixOverride.resolveWindow(ov.in, null) : null;
         // the length asked for (no preset sets one, editor.md §2)
         int bars = ov != null ? ov.pinnedBars() : 0;
+        // Auto's hand-over (or change as radio does it), only moved: still that one, with its length and
+        // faders, not a plain fade of the fade setting's length (editor.md §6)
+        Plan own = auto != null && bars == 0 && (outW != null || inW != null) && onlyMoved(ov) ? auto.get() : null;
+        if (own != null && own.handoff) {
+            boolean played = outW != null && outW.sec < earliest - 0.01;
+            if (played && warnings != null) warnings.add(playedNote(outW.sec));
+            if (outW != null && !played) {
+                own.mixOutTrackTime = clampWindow(outW.sec, earliest, Math.max(earliest, cur.durationSec - 0.1 - own.durationSec), "the mix-out", warnings, null);
+            }
+            if (inW != null) own.mixInTrackTime = clampWindow(inW.sec, 0, Math.max(0, next.durationSec - 0.3 - own.durationSec), "the mix-in", warnings, null);
+            return own;
+        }
         if (bars == 0 && outW == null && inW == null) return base;
         // a placed mix-out may run to A's real end; a length alone stays within A's music (editor.md §6)
         double end = outW != null ? cur.durationSec : musicEnd(cur).durationSec, room = end - 0.3 - earliest;
@@ -1063,6 +1081,13 @@ public final class Planner {
         base.mixInTrackTime = mixIn;
         base.trim = loudnessTrim(cur, mixOut, D, next, mixIn, D);
         return base;
+    }
+
+    /** Auto on beat match Auto, with a place and nothing else to play (a late start or cue jumps need a plain fade). */
+    private static boolean onlyMoved(MixOverride ov) {
+        return (ov.preset == null || "auto".equals(ov.preset)) && "auto".equals(ov.beatMatchOrAuto())
+                && (ov.cuesIn == null || ov.cuesIn.length == 0) && (ov.cuesOut == null || ov.cuesOut.length == 0)
+                && !(ov.in != null && ov.in.delaySec > 0);
     }
 
     /**
@@ -1107,6 +1132,7 @@ public final class Planner {
         Grid fromGrid = gridOf(cur), toGrid = gridOf(next);
         // the lyrics' spans with the vocal mask's gaps cut out (versions.md "Where a song is sung" rule 2)
         sung = carved(sung, cur, next);
+        final Sung sang = sung;
         boolean forced = pick != null && pick.forced();
         String bm = pick != null ? pick.beatMatchOrAuto() : "auto";
         String family = pick != null ? pick.family : null;
@@ -1126,7 +1152,8 @@ public final class Planner {
         if (fromGrid == null || cur.gridConfidence < MIN_GRID_CONFIDENCE) {
             if (forced && both) {
                 warnings.add("no beat grid at this song's end: plays without beat match");
-                return overlap(cur, next, null, pick, earliest, "this song has no beat grid at its end", warnings);
+                return overlap(cur, next, null, pick, earliest, "this song has no beat grid at its end", warnings,
+                        () -> handoff(cur, next, earliest, "this song has no beat grid at its end", sang));
             }
             if (both) return handoff(cur, next, earliest, "this song has no beat grid at its end", sung);
             return fallback(cur, next, earliest, "songs not analysed in time");
@@ -1134,7 +1161,8 @@ public final class Planner {
         boolean toWeak = toGrid == null || next.gridConfidence < MIN_GRID_CONFIDENCE;
         if (forced && both && toWeak) {
             warnings.add("the next song has no beat grid: plays without beat match");
-            return overlap(cur, next, fromGrid, pick, earliest, "next song has no beat grid", warnings);
+            return overlap(cur, next, fromGrid, pick, earliest, "next song has no beat grid", warnings,
+                    () -> unmatchedMix(s, cur, next, fromGrid, null, pos, earliest, "next song has no beat grid", sang, sp != null));
         }
         // every tempo gate compares the played tempos: BPM x the song's playlist speed (spotify-mixes.md rule 10)
         double spOut = sp != null ? sp[0] : 1, spIn = sp != null ? sp[1] : 1;
@@ -1160,7 +1188,8 @@ public final class Planner {
             if (!forced) return unmatchedMix(s, cur, next, fromGrid, toGrid, pos, earliest, why, sung, speeds);
             // the user's preset, length or window: played as asked without beat match (editor.md §6)
             warnings.add(why + ": plays without beat match");
-            return overlap(cur, next, fromGrid, pick, earliest, why, warnings);
+            return overlap(cur, next, fromGrid, pick, earliest, why, warnings,
+                    () -> unmatchedMix(s, cur, next, fromGrid, toGrid, pos, earliest, why, sang, speeds));
         }
         double contrast = subBassContrast(cur, next);
         boolean styles = contrast >= V2_SUB_BASS_VETO;
@@ -1470,7 +1499,8 @@ public final class Planner {
         double inSpan = blend ? outSpan * (m.glide != null && m.glide.q > 0 ? 1 / m.glide.q : m.rate / m.outRate) : outSpan;
         double dur = outDur > 0 ? outDur : 0;
         double lo = Math.max(0, earliest > 0 ? earliest : 0) + (blend && m.rampSongSec > 0 ? m.rampSongSec : 0);
-        double hi = dur - 0.3 - lastBar(outSpan, blend ? 4 * m.beatSec : m != null ? m.barSec : 0);
+        // (a hand-over keeps its whole length inside the song, as overlap clamps it)
+        double hi = m != null && m.handoff ? dur - 0.1 - outSpan : dur - 0.3 - lastBar(outSpan, blend ? 4 * m.beatSec : m != null ? m.barSec : 0);
         // (B's cue jumps, mix-file.md rule 2: B plays straight from its mix-in only up to its first cue)
         double cue = m != null && m.cuesIn != null && m.cuesIn.length > 0 && m.cuesIn[0][0] > 0 ? m.cuesIn[0][0] * (m.rate > 0 ? m.rate : 1) : Double.POSITIVE_INFINITY;
         return new double[]{lo, Math.max(lo, hi), 0, Math.max(0, (inDur > 0 ? inDur : 0) - 0.3 - Math.min(inSpan, cue))};

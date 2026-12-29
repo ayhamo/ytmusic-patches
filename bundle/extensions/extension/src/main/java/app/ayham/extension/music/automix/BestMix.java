@@ -357,7 +357,7 @@ public final class BestMix {
     /** Rule 6: a plan as a cost (null: the planner failed). */
     static double planned(Planner.Plan p) {
         if (p == null) return FAILED;
-        if (p.fallback || p.handoff) return HANDOFF;
+        if (p.fallback || p.handoff && !p.segue) return HANDOFF;   // (a change as radio does it: as the filter mix it is picked over)
         if (p.bridge) return BRIDGE;
         // v2's mixes for pairs it can't beatmatch: not on the beat, whatever their style says
         if ("crossfade".equals(p.style) || "filter".equals(p.style) || "echo".equals(p.shape)) return FADE;

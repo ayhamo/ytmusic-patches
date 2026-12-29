@@ -1071,7 +1071,7 @@ public final class Automix {
         amx.planNext = next;
         if (noTransition) return;   // no mix and no crossfade (crossfadeMs)
         if (!loop && (p.fallback || next == null)) return;   // Morphe's crossfade, as the extension's plain one
-        if (!loop && !(p.durationSec >= 1)) return;
+        if (!loop && !Planner.longEnough(p)) return;
         if (!buildNow(pos, takeover, loopPending, previewAsked(id))) return;
         // a mix that couldn't be built (decoded audio not there yet): tried again after a pause
         if (SystemClock.elapsedRealtime() < amx.buildRetryAt) return;
@@ -1819,7 +1819,7 @@ public final class Automix {
             double in = Math.max(0, s.takeover - pos);
             if (s.loop != null) return "Automix v2 · loop mix in " + (int) Math.ceil(in) + " s · " + describeLoop(s.loop);
             Planner.Plan p = s.plan;
-            if (p != null && !p.fallback && p.durationSec >= 1) {
+            if (p != null && !p.fallback && Planner.longEnough(p)) {
                 return "Automix v2 · " + describePlan(p, in, s.noLoopWhy);
             }
         }

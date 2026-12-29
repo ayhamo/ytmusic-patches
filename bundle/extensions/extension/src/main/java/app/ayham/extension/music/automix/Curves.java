@@ -45,7 +45,7 @@ public final class Curves {
             c.out.put("highpassHz", points(s[3], D));
             c.in.put("highpassHz", points(s[2], D));
         } else {
-            float[][] g = trimmed(m, equalPower(65, true), equalPower(65, false));
+            float[][] g = fades(m, D);
             c.out.put("gain", points(g[1], D));
             c.in.put("gain", points(g[0], D));
         }
@@ -137,6 +137,20 @@ public final class Curves {
             out[i] = (float) (gOut[i] * (1 + (go - 1) * ss));
         }
         return new float[][]{in, out};
+    }
+
+    /**
+     * The faders of a change without a beat match, {in, out}, planned and played: equal power, or (a change
+     * as radio does it) the next song at full level from its start. 257 samples there: over its longest
+     * fade, 3 s, the first step is 12 ms.
+     */
+    static float[][] fades(Planner.Plan m, double D) {
+        float[] in = equalPower(65, true);
+        if (m.segue) {
+            in = new float[257];
+            for (int i = 0; i < in.length; i++) in[i] = (float) Math.min(1, i / 256.0 * D / 0.01);
+        }
+        return trimmed(m, in, equalPower(65, false));
     }
 
     /** A loop mix's curves, from its schedule (automix.js loopCurves). */

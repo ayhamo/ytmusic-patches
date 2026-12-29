@@ -133,7 +133,10 @@ public class MixTest {
 
     @Test
     public void equalPowerShapes() {
-        float[] in = Mix.ep(true), out = Mix.ep(false);
+        Planner.Plan p = new Planner.Plan();
+        p.style = "crossfade";
+        float[][] g = Curves.fades(p, 6);
+        float[] in = g[0], out = g[1];
         assertEquals(Mix.EP, in.length);
         assertEquals(0, in[0], 1e-7);
         assertEquals(1, in[Mix.EP - 1], 1e-7);

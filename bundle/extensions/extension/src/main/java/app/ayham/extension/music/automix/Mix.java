@@ -270,15 +270,6 @@ public final class Mix {
 
     static final int EP = 65;
 
-    static float[] ep(boolean in) {
-        float[] c = new float[EP];
-        for (int i = 0; i < EP; i++) {
-            double a = (i / (double) (EP - 1)) * Math.PI / 2;
-            c[i] = (float) (in ? Math.sin(a) : Math.cos(a));
-        }
-        return c;
-    }
-
     /** x held to a..b; a NaN (a zero-length span's 0/0) is a, never passed on to a gain or a filter aim. */
     static double clamp(double x, double a, double b) {
         return Double.isNaN(x) ? a : Math.max(a, Math.min(b, x));
@@ -322,14 +313,15 @@ public final class Mix {
         boolean dropin = "dropin".equals(m.shape);
         if ("echo".equals(m.shape)) {
             // echo out: the playing song's dry sound cut on the catch (10 ms), the next song in at full
-            // level with it; the echo (Engine's delay line on the outgoing deck) rings on over it
+            // level with it; the echo (Engine's delay line on the outgoing deck) rings on over it, without
+            // its bass: the next song's is in (the line has its own high-pass, as it comes after the deck's)
             double ec = Math.min((m.echo != null ? m.echo.cutSec : Planner.ECHO_CUT_SEC) / D, 0.05);
             for (int i = 0; i < n; i++) {
                 double p = i / (double) (n - 1);
                 gIn[i] = (float) clamp(p / ec, 0, 1);
                 gOut[i] = (float) (1 - clamp(p / ec, 0, 1));
                 outLp[i] = 20000;
-                outHp[i] = 20;
+                outHp[i] = (float) (p < ec ? 20 : Engine.ECHO_HP_HZ);
                 inHp[i] = 20;
             }
             return new float[][]{gIn, gOut, inHp, outHp, outLp};
@@ -651,7 +643,7 @@ public final class Mix {
         float[][] dj = p.style.equals("crossfade") ? null : late > 0 && p.shape == null
                 ? djShape(p.style, p.clash, m.D, p.bpm, p.swapAt, (int) Math.max(EP, Math.min(8000, Math.ceil(m.D * 200))), late)
                 : djShape(p, m.D);
-        float[][] g = Curves.trimmed(p, dj != null ? dj[0] : ep(true), dj != null ? dj[1] : ep(false));
+        float[][] g = dj != null ? Curves.trimmed(p, dj[0], dj[1]) : Curves.fades(p, m.D);
         float[] gIn = g[0], gOut = g[1];
         m.out.gain.set(0, -H).lin(1, 0).set(1, m.t0).curve(gOut, m.t0, m.D).set(0, m.t0 + m.D);
         m.in.gain.set(0, 0).curve(gIn, m.t0, m.D).set(1, m.t0 + m.D);

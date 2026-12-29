@@ -46,7 +46,7 @@ With Morphe 2.8.0, YouTube Music streams with tokens from Morphe's own server. T
 
 ### Automix v2
 - Beat-matched transitions between songs. The songs are analysed on your phone.
-- Songs up to 12% apart in tempo are matched. Pairs that can't be matched get another transition, such as a filter mix or an echo out.
+- Songs up to 12% apart in tempo are matched. For other pairs, the next song starts at full volume as the playing one ends, the way radio does it. Where that would leave a gap, they get a filter mix or an echo out.
 - Keys are checked, so clashing songs get a short overlap or none.
 - When the next song has a clear drop, the playing song's last beat can repeat faster and faster until the drop hits.
 - Uses Apple Music's beat, key and vocal data for a song when Apple has it.

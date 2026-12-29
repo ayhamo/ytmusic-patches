@@ -36,10 +36,13 @@ public final class Planner {
         public double sec, score, mixOut;
     }
 
-    /** Echo out: [beats] of A's beat, a delay of [delaySec] with [feedback], the dry sound cut in [cutSec]. */
+    /**
+     * Echo out: [beats] repeats, a delay of [delaySec] with [feedback], the dry sound cut in [cutSec].
+     * In the next song's beat (echoOnNext): fed from [fromSec] before the catch for [feedSec], held back
+     * [preSec]; NaN: the playing song's last beat, in its own beat.
+     */
     public static final class Echo {
-        public int beats;
-        public double delaySec, feedback, cutSec;
+        public double beats, delaySec, feedback, cutSec, fromSec = Double.NaN, preSec = Double.NaN, feedSec = Double.NaN;
     }
 
     /** Sung spans of each song from synced lyrics ([start, end] seconds), or null: the vocal mask. */
@@ -63,6 +66,8 @@ public final class Planner {
         public boolean windowIn;
         /** Automix v2's hand-over (the boundary switch) or beatless bridge, both crossfades. */
         public boolean handoff, bridge;
+        /** A hand-over as radio does it (segue): the next song at full level from its first sound, 0.6 to 3 s long. */
+        public boolean segue;
         /** The fallback ladder's shape: dropin | muffle, or null. */
         public String shape;
         public double muffleLead = Double.NaN;
@@ -135,7 +140,7 @@ public final class Planner {
             if (!Double.isNaN(speedOut)) b.append(String.format(Locale.US, ", playlist speeds x%.5f / x%.5f", speedOut, speedIn));
             else if (outRate > 1.0001) b.append(String.format(Locale.US, ", playing song up to x%.4f over %d beats", outRate, rampBeats));
             if (shape != null) b.append(", ").append(shape);
-            if (echo != null) b.append(String.format(Locale.US, " (%d beats, delay %.3f s, feedback %.2f)", echo.beats, echo.delaySec, echo.feedback));
+            if (echo != null) b.append(String.format(Locale.US, " (%.1f repeats, delay %.3f s, feedback %.2f)", echo.beats, echo.delaySec, echo.feedback));
             if (anchor != null) b.append(String.format(Locale.US, ", anchored on the %s at %.2f s (score %.3f)", anchor.kind, anchor.sec, anchor.score));
             // (a build-up moves the entry: the search's numbers aren't what plays then)
             if (spot != null && Math.abs(spot.mixIn - mixInTrackTime) < 0.2) b.append(", ").append(spot);
@@ -2003,13 +2008,15 @@ public final class Planner {
 
     /**
      * Automix v2, a pair too far apart in tempo to beatmatch (versions.md "Tempo too far apart"):
-     * the beatless bridge, else a filter mix at an anchor, else (both would sing over the filter
+     * the beatless bridge, else a change as radio does it (segue), else a filter mix at an anchor, else (both would sing over the filter
      * mix) an echo out at one, else a shorter or earlier filter mix, else an echo out up to 24 s back,
      * else the hand-over. Also the next song with no beat grid ([toGrid] null, 2026-12-01).
      */
     static Plan unmatchedMix(Settings s, Analysis cur, Analysis next, Grid fromGrid, Grid toGrid, double pos, double earliest, String why, Sung sung, boolean speeds) {
         double[] b = new double[3];
         if (beatlessBridge(cur, next, sung, b) == null && b[0] >= earliest) return handoff(cur, next, earliest, why, sung);
+        Plan radio = segue(cur, next, fromGrid, earliest, why, sung);
+        if (radio != null) return radio;
         double lo = Math.max(earliest, pos);
         String avoid = s.noHistory ? null : avoidedMove();
         String fWhy = why + ": a filter mix (no beat match)";
@@ -2475,6 +2482,14 @@ public final class Planner {
             p.mixOutTrackTime = c;
             p.durationSec = D;
             p.mixInTrackTime = toGrid != null && toGrid.downbeatSec <= ECHO_FIRST_BEAT_MAX_SEC ? toGrid.downbeatSec : 0;
+            if (p.mixInTrackTime > 0 || toGrid != null && toGrid.downbeatSec == 0) {
+                for (Echo e : echoOnNext(beat, toGrid)) {
+                    if (c - e.fromSec < lo - 1e-6 || or0(voiceRisk(cur, c - e.fromSec, c - e.fromSec + beat, sung.out)) >= SWAP_CLEAR) continue;
+                    e.beats = D / e.delaySec;
+                    p.echo = e;
+                    break;
+                }
+            }
             p.rate = 1;
             p.outRate = 1;
             p.beatSec = beat;
@@ -2486,6 +2501,118 @@ public final class Planner {
             return p;
         }
         return null;
+    }
+
+    /**
+     * The echo in the next song's beat (it plays at its own speed from the catch on): repeats that beat
+     * apart, or half or double it, whichever is nearest the playing song's. The first lands on the catch,
+     * and what is fed starts whole beats of the playing song before it, no longer than a beat or a repeat.
+     * Repeats longer than a beat need the beat before the last too; where that one is sung, half of them
+     * (second in the list) take the last beat alone.
+     */
+    static List<Echo> echoOnNext(double beat, Grid toGrid) {
+        List<Echo> r = new ArrayList<>();
+        if (toGrid == null || !(toGrid.beatSec > 0)) return r;
+        double near = Double.NaN;
+        for (double k : new double[]{0.5, 1, 2}) {
+            double x = k * toGrid.beatSec;
+            if (Double.isNaN(near) || Math.abs(Math.log(x / beat)) < Math.abs(Math.log(near / beat))) near = x;
+        }
+        for (double delay : near > beat + 1e-6 ? new double[]{near, near / 2} : new double[]{near}) {
+            Echo e = new Echo();
+            e.delaySec = delay;
+            e.feedback = ECHO_FEEDBACK;
+            e.cutSec = ECHO_CUT_SEC;
+            e.fromSec = Math.ceil(delay / beat - 1e-6) * beat;
+            e.preSec = Math.max(0, e.fromSec - delay);
+            e.feedSec = Math.min(beat, delay);
+            r.add(e);
+        }
+        return r;
+    }
+
+    // ---------------------------------------------------------------------------------------------
+    // a change as radio does it (versions.md "Tempo too far apart" 1b)
+
+    static final double SEGUE_DROP_LU = 8, SEGUE_TAIL_LU = 20, SEGUE_TAIL_SEC = 15, SEGUE_FADE_MIN_SEC = 0.6, SEGUE_FADE_MAX_SEC = 3, SEGUE_SLOW_SEC = 2;
+    static final double SEGUE_SOUND_LU = 35, SEGUE_OVER_SEC = 2, SEGUE_LEAD_SEC = 0.03, SEGUE_LINE_SEC = 4;
+    /** The shortest mix the player lets through; a segue's is shorter (0.6 s where the playing song stops dead). */
+    static final double SHORTEST_SEC = 1, SHORTEST_SEGUE_SEC = 0.5;
+
+    /** Long enough to be played as a mix. */
+    static boolean longEnough(Plan p) {
+        return p.durationSec >= (p.segue ? SHORTEST_SEGUE_SEC : SHORTEST_SEC);
+    }
+
+    /** The loudness over [t, t + len) in LUFS; -99: silent or unknown. */
+    private static double levelAt(Analysis a, double t, double len) {
+        double m = ampMean(a, t, t + len);
+        return m > 0 ? 20 * Math.log10(m) - 0.691 : -99;
+    }
+
+    /**
+     * The last moment within [drop] LU of the song's loudness [whole], from [end] back. Read over 2 s: a
+     * last hit alone after the music has dropped doesn't count.
+     */
+    private static double lastWithin(Analysis a, double whole, double drop, double end) {
+        double t = end;
+        while (t > end / 2 && (levelAt(a, t - 0.4, 0.4) < whole - drop - 4 || levelAt(a, t - SEGUE_OVER_SEC, SEGUE_OVER_SEC) < whole - drop)) t -= 0.1;
+        return t;
+    }
+
+    /**
+     * The playing song runs to its ending; once it has dropped 8 LU under its own loudness for good (20
+     * where a tail longer than 15 s follows) and its last line is sung, the next song starts at full level
+     * from its first sound, on the playing song's next beat where the quiet allows it, and what is left of
+     * the playing one fades under it. Null where it can't: no loudness curves, a length picked, too late,
+     * or over 2 s of quiet around the change (it would leave a hole).
+     */
+    static Plan segue(Analysis cur, Analysis next, Grid grid, double earliest, String reason, Sung sung) {
+        if (PINNED.get() > 0 || !BlendSearch.canRun(cur, next)) return null;
+        double la = wholeLoudness(cur), lb = wholeLoudness(next);
+        if (Double.isNaN(la) || Double.isNaN(lb)) return null;
+        double end = Math.min(musicEnd(cur).durationSec, cur.durationSec - 0.3);
+        double audible = lastWithin(cur, la, SEGUE_SOUND_LU, end), out = lastWithin(cur, la, SEGUE_DROP_LU, end);
+        if (audible - out > SEGUE_TAIL_SEC) out = lastWithin(cur, la, SEGUE_TAIL_LU, end);
+        // the last line is sung to its end
+        double until = Math.min(audible, out + SEGUE_LINE_SEC);
+        while (out < until && or0(voiceRisk(cur, out, out + 0.4, sung == null ? null : sung.out)) >= SWAP_SINGING) out += 0.1;
+        if (out < earliest) return null;
+        double from = 0;
+        while (from < 20 && levelAt(next, from, 0.4) < lb - SEGUE_SOUND_LU) from += 0.1;
+        // (levelAt looks 0.4 s ahead: on to the 0.1 s its first sound is in, which is what lands on the beat)
+        Analysis.Curve head = next.loudnessCurve;
+        double first = from;
+        while (first < from + 0.4) {
+            int i = (int) Math.round((first - head.start) / head.step);
+            if (!((i >= 0 && i < head.values.length ? head.values[i] : 0) < lb - SEGUE_SOUND_LU)) break;
+            first += 0.1;
+        }
+        double inAt = Math.max(0, first - SEGUE_LEAD_SEC), full = from;
+        while (full < from + 60 && levelAt(next, full, SEGUE_OVER_SEC) < lb - SEGUE_DROP_LU) full += 0.1;
+        if (full - from > SEGUE_SLOW_SEC) return null;
+        // the quiet around the change: this song's before it, the next one's after it
+        double quietA = 0, quietB = 0;
+        while (quietA < 60 && levelAt(cur, out - quietA - 0.4, 0.4) < la - SEGUE_DROP_LU) quietA += 0.1;
+        while (quietB < 60 && levelAt(next, from + quietB, 0.4) < lb - SEGUE_DROP_LU) quietB += 0.1;
+        if (quietA + quietB > SEGUE_SLOW_SEC) return null;
+        // the next song's first sound on this song's next beat, counted on past its ending
+        if (grid != null && grid.beatSec > 0) {
+            double beats = (out + first - inAt - grid.downbeatSec) / grid.beatSec, wait = (Math.ceil(beats - 0.05) - beats) * grid.beatSec;
+            if (quietA + wait + quietB <= SEGUE_SLOW_SEC && out + wait <= cur.durationSec - 0.1 - SEGUE_FADE_MIN_SEC) out += wait;
+        }
+        double D = clamp(audible - out, SEGUE_FADE_MIN_SEC, SEGUE_FADE_MAX_SEC), mixOut = Math.min(out, cur.durationSec - 0.1 - D);
+        if (mixOut < earliest) return null;
+        Plan p = new Plan();
+        p.style = "crossfade";
+        p.handoff = true;
+        p.segue = true;
+        p.reason = reason + ", so the next song starts as this one's ending fades";
+        p.mixOutTrackTime = mixOut;
+        p.durationSec = D;
+        p.mixInTrackTime = inAt;
+        p.rate = 1;
+        return p;
     }
 
     // the hand-over and the beatless bridge

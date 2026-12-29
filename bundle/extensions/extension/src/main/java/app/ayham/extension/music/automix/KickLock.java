@@ -45,10 +45,16 @@ public final class KickLock {
     }
 
     static float[] biquad(float[] x, boolean lowpass, double f, double sr) {
+        float[] y = new float[x.length];
+        biquad(x, y, lowpass, f, sr);
+        return y;
+    }
+
+    /** [x] filtered into [y], which may be x itself: each sample is read before it is written. */
+    static void biquad(float[] x, float[] y, boolean lowpass, double f, double sr) {
         double w = 2 * Math.PI * f / sr, cw = Math.cos(w), al = Math.sin(w) / (2 * Math.sqrt(0.5));
         double b1 = lowpass ? 1 - cw : -(1 + cw), b0 = Math.abs(b1) / 2, a0 = 1 + al;
         double B0 = b0 / a0, B1 = b1 / a0, B2 = b0 / a0, A1 = -2 * cw / a0, A2 = (1 - al) / a0;
-        float[] y = new float[x.length];
         double x1 = 0, x2 = 0, y1 = 0, y2 = 0;
         for (int i = 0; i < x.length; i++) {
             double v = B0 * x[i] + B1 * x1 + B2 * x2 - A1 * y1 - A2 * y2;
@@ -58,7 +64,6 @@ public final class KickLock {
             y1 = v;
             y[i] = (float) v;
         }
-        return y;
     }
 
     /** A side's kick onset strength by song second (NaN outside it), or null when under a second of audio. */
@@ -103,10 +108,12 @@ public final class KickLock {
         int n = Math.max(0, b - a);
         float[] mono = new float[n];
         for (float[] c : channels) for (int i = 0; i < n; i++) mono[i] = (float) (mono[i] + (double) c[a + i] / channels.length);
-        float[] low = biquad(biquad(mono, true, 400, rate), true, 400, rate);
+        // in place: a copy of the audio per pass is megabytes a side
+        biquad(mono, mono, true, 400, rate);
+        biquad(mono, mono, true, 400, rate);
         int step = (int) Math.max(1, Math.floor(rate / 3000));
         float[] data = new float[n / step];
-        for (int i = 0; i < data.length; i++) data[i] = low[i * step];
+        for (int i = 0; i < data.length; i++) data[i] = mono[i * step];
         return new Side(data, rate / step, origin + a / rate);
     }
 

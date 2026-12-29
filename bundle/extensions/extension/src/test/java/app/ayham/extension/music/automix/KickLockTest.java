@@ -1,10 +1,13 @@
 package app.ayham.extension.music.automix;
 
+import static org.junit.Assert.assertArrayEquals;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertTrue;
+
+import java.util.Random;
 
 import org.junit.Test;
 
@@ -135,5 +138,45 @@ public class KickLockTest {
         assertEquals(0, Planner.keyRelationship(Planner.parsedKey("C major"), Planner.parsedKey("F# major")), 0);
         assertEquals(0.3, Planner.keyRelationship(Planner.parsedKey("Db major"), Planner.parsedKey("D major")), 0);
         assertNull(Planner.parsedKey("H major"));
+    }
+
+    @Test
+    public void keyNamesAreRead() {
+        assertArrayEquals(new int[]{1, 1}, Planner.parsedKey("C\u266F minor"));
+        assertArrayEquals(new int[]{1, 0}, Planner.parsedKey("D\u266D major"));
+        assertArrayEquals(new int[]{9, 1}, Planner.parsedKey("  a MINOR "));
+        assertNull("only one sharp is read", Planner.parsedKey("C\u266F\u266F major"));
+        assertNull(Planner.parsedKey(null));
+    }
+
+    private static float[] noise(Random r, int n) {
+        float[] x = new float[n];
+        for (int i = 0; i < n; i++) x[i] = r.nextFloat() * 2 - 1;
+        return x;
+    }
+
+    @Test
+    public void filteringInPlaceGivesTheSameSamples() {
+        for (boolean lowpass : new boolean[]{true, false}) {
+            float[] x = noise(new Random(1), 20000), before = x.clone();
+            float[] y = KickLock.biquad(x, lowpass, 400, SR);
+            assertArrayEquals("the input stays as it was", before, x, 0f);
+            KickLock.biquad(x, x, lowpass, 400, SR);
+            assertArrayEquals(y, x, 0f);
+        }
+    }
+
+    @Test
+    public void kickSourceIsTheDownmixFilteredTwice() {
+        Random r = new Random(2);
+        float[][] c = {noise(r, 3 * SR), noise(r, 3 * SR)};
+        int a = SR / 2, n = 2 * SR;
+        float[] mono = new float[n];
+        for (float[] ch : c) for (int i = 0; i < n; i++) mono[i] = (float) (mono[i] + (double) ch[a + i] / 2);
+        float[] low = KickLock.biquad(KickLock.biquad(mono, true, 400, SR), true, 400, SR);
+        KickLock.Side s = KickLock.kickSource(c, SR, 0, 0.5, 2.5);
+        float[] want = new float[n / 14];   // (44.1 kHz kept every 14 samples)
+        for (int i = 0; i < want.length; i++) want[i] = low[i * 14];
+        assertArrayEquals(want, s.data, 0f);
     }
 }

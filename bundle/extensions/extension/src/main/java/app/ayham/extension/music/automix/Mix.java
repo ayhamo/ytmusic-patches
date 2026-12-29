@@ -76,28 +76,42 @@ public final class Mix {
     public static final class Lane {
         final List<double[]> pts = new ArrayList<>(); // {time, value, kind}: 0 set, 1 linear, 2 exponential
         final double rest;
+        // Where the last read ended: every point before [seen] is at or before [seenT], so a later read
+        // starts there. No lock: a lane is read by one thread at a time (the render thread, once built)
+        private int seen;
+        private double seenT = Double.NEGATIVE_INFINITY;
 
         Lane(double rest) {
             this.rest = rest;
         }
 
+        /** Reads start at the first point again: the points changed. */
+        private void unseen() {
+            seen = 0;
+            seenT = Double.NEGATIVE_INFINITY;
+        }
+
         Lane set(double v, double t) {
+            unseen();
             pts.add(new double[]{t, v, 0});
             return this;
         }
 
         Lane lin(double v, double t) {
+            unseen();
             pts.add(new double[]{t, v, 1});
             return this;
         }
 
         Lane exp(double v, double t) {
+            unseen();
             pts.add(new double[]{t, v, 2});
             return this;
         }
 
         /** setValueCurveAtTime: the values evenly over [t, t + d], linearly between them. */
         Lane curve(float[] c, double t, double d) {
+            unseen();
             pts.add(new double[]{t, c[0], 0});
             for (int i = 1; i < c.length; i++) pts.add(new double[]{t + d * i / (c.length - 1), c[i], 1});
             return this;
@@ -118,18 +132,22 @@ public final class Mix {
 
         public double at(double t) {
             if (pts.isEmpty()) return rest;
+            int i = t >= seenT ? seen : 0, n = pts.size();
+            while (i < n && !(t < pts.get(i)[0])) i++;
+            seen = i;
+            seenT = t;
             double prevT = Double.NEGATIVE_INFINITY, prevV = rest;
-            for (double[] p : pts) {
-                if (t < p[0]) {
-                    if (p[2] == 0 || prevT == Double.NEGATIVE_INFINITY) return prevV;
-                    double f = (t - prevT) / (p[0] - prevT);
-                    if (p[2] == 2 && prevV > 0 && p[1] > 0) return prevV * Math.pow(p[1] / prevV, f);
-                    return prevV + (p[1] - prevV) * f;
-                }
-                prevT = p[0];
-                prevV = p[1];
+            if (i > 0) {
+                double[] q = pts.get(i - 1);
+                prevT = q[0];
+                prevV = q[1];
             }
-            return prevV;
+            if (i == n) return prevV;
+            double[] p = pts.get(i);
+            if (p[2] == 0 || prevT == Double.NEGATIVE_INFINITY) return prevV;
+            double f = (t - prevT) / (p[0] - prevT);
+            if (p[2] == 2 && prevV > 0 && p[1] > 0) return prevV * Math.pow(p[1] / prevV, f);
+            return prevV + (p[1] - prevV) * f;
         }
     }
 

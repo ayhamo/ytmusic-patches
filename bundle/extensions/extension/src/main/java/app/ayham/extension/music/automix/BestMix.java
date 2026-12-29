@@ -394,6 +394,7 @@ public final class BestMix {
         int[] order = seed != null ? seed.clone() : nearest(start, pair);
         double best = pathCost(order, start, pair);
         int n = order.length;
+        int[] scratch = new int[n];   // each move tried is laid out here: a long queue tries very many
         for (boolean improved = true; improved; ) {
             improved = false;
             search:
@@ -401,10 +402,12 @@ public final class BestMix {
                 for (int from = 0; from + len <= n; from++) {
                     for (int to = 0; to + len <= n; to++) {
                         if (to == from) continue;
-                        int[] c = move(order, from, len, to);
-                        double cost = pathCost(c, start, pair);
+                        move(order, from, len, to, scratch);
+                        double cost = pathCost(scratch, start, pair);
                         if (cost + 1e-9 < best) {
-                            order = c;
+                            int[] was = order;
+                            order = scratch;
+                            scratch = was;
                             best = cost;
                             improved = true;
                             break search;
@@ -416,16 +419,15 @@ public final class BestMix {
         return order;
     }
 
-    /** The block of [len] at [from] taken out and put back at [to] (an index in what is left). */
-    private static int[] move(int[] order, int from, int len, int to) {
-        List<Integer> c = new ArrayList<>();
-        for (int v : order) c.add(v);
-        List<Integer> block = new ArrayList<>(c.subList(from, from + len));
-        c.subList(from, from + len).clear();
-        c.addAll(to, block);
-        int[] out = new int[c.size()];
-        for (int i = 0; i < out.length; i++) out[i] = c.get(i);
-        return out;
+    /** The block of [len] at [from] taken out and put back at [to] (an index in what is left), into [out]. */
+    static void move(int[] order, int from, int len, int to, int[] out) {
+        int a = Math.min(from, to), b = Math.max(from, to);
+        System.arraycopy(order, 0, out, 0, a);
+        System.arraycopy(order, from, out, to, len);
+        // what the block passes over moves the other way
+        if (to < from) System.arraycopy(order, to, out, to + len, from - to);
+        else System.arraycopy(order, from + len, out, from, to - from);
+        System.arraycopy(order, b + len, out, b + len, order.length - b - len);
     }
 
     // ---- rules 2, 5, 6: the sort ----

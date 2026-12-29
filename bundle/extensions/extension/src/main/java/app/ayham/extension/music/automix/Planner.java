@@ -544,8 +544,13 @@ public final class Planner {
         double uA = usualLevel(cur), uB = usualLevel(next);
         if (!(uA > 0 && uB > 0)) return null;
         double inSpan = D * (p.rate > 0 ? p.rate : 1), o = p.mixOutTrackTime, beat = g.beatSec, span = bars * g.barSec;
-        double[] drop = dropOf(next, tg, inSpan, uB);
-        if (drop == null) return null;
+        List<Object> key = Arrays.asList(next.loudnessCurve, next.bassCurve, next.durationSec, tg.downbeatSec, tg.barSec, inSpan, uB);
+        double[] drop = DROPS.get(key);
+        if (drop == null) {
+            drop = dropOf(next, tg, inSpan, uB);
+            DROPS.put(key, drop = drop != null ? drop : NO_DROP);
+        }
+        if (drop.length == 0) return null;
         double mixIn = drop[0] - inSpan;
         // (a beat of its own under the roll: with none, the thinning song leaves a hole before the drop)
         if (!(bassMean(next, mixIn, drop[0]) >= TOOL_BEAT)) return null;
@@ -1621,12 +1626,16 @@ public final class Planner {
     private static final String[] KEY_NAMES = {"C", "B#", "C#", "DB", "D", "D#", "EB", "E", "FB", "F", "E#", "F#", "GB", "G", "G#", "AB", "A", "A#", "BB", "B", "CB"};
     private static final int[] KEY_ROOTS = {0, 0, 1, 1, 2, 3, 3, 4, 4, 5, 5, 6, 6, 7, 8, 8, 9, 10, 10, 11, 11};
 
+    // (compiled once: every plan reads several key names)
+    private static final Pattern KEY = Pattern.compile("^(\\S+)\\s+(major|minor)$", Pattern.CASE_INSENSITIVE);
+    private static final Pattern SHARP = Pattern.compile("♯"), FLAT = Pattern.compile("♭");
+
     /** {root, minor ? 1 : 0}, or null. */
     static int[] parsedKey(String name) {
         if (name == null) return null;
-        java.util.regex.Matcher m = java.util.regex.Pattern.compile("^(\\S+)\\s+(major|minor)$", java.util.regex.Pattern.CASE_INSENSITIVE).matcher(name.trim());
+        java.util.regex.Matcher m = KEY.matcher(name.trim());
         if (!m.matches()) return null;
-        String root = m.group(1).toUpperCase(Locale.ROOT).replaceFirst("♯", "#").replaceFirst("♭", "B");
+        String root = FLAT.matcher(SHARP.matcher(m.group(1).toUpperCase(Locale.ROOT)).replaceFirst("#")).replaceFirst("B");
         for (int i = 0; i < KEY_NAMES.length; i++) if (KEY_NAMES[i].equals(root)) return new int[]{KEY_ROOTS[i], m.group(2).equalsIgnoreCase("minor") ? 1 : 0};
         return null;
     }
@@ -1815,8 +1824,16 @@ public final class Planner {
         return Double.isNaN(x) ? 0 : x;
     }
 
-    /** The song's 85th-percentile second (amplitude): its usual level; NaN: none. */
+    /** The song's 85th-percentile second (amplitude): its usual level; NaN: none. Once per curve and length: every plan reads it. */
     static double usualLevel(Analysis a) {
+        if (a.loudnessCurve == null) return usualLevelWalk(a);
+        List<Object> key = Arrays.asList(a.loudnessCurve, a.durationSec);
+        Double hit = USUAL_LEVEL.get(key);
+        if (hit == null) USUAL_LEVEL.put(key, hit = usualLevelWalk(a));
+        return hit;
+    }
+
+    static double usualLevelWalk(Analysis a) {
         List<Double> xs = new ArrayList<>();
         for (double t = 0; t + 1 <= a.durationSec; t += 1) {
             double v = ampMean(a, t, t + 1);
@@ -2369,6 +2386,10 @@ public final class Planner {
 
     static final Memo<double[][]> CARVED = new Memo<>();
     static final Memo<Double> WHOLE_LOUDNESS = new Memo<>();
+    static final Memo<Double> USUAL_LEVEL = new Memo<>();
+    /** The next song's drop (dropOf), or NO_DROP, as a null would be looked for again. */
+    static final Memo<double[]> DROPS = new Memo<>();
+    static final double[] NO_DROP = new double[0];
     static final Memo<AnchorCands> ANCHOR_CANDS = new Memo<>();
 
     /** Spans compared by their numbers (each plan may build them again). */

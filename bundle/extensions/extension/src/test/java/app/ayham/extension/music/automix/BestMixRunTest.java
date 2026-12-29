@@ -72,6 +72,31 @@ public class BestMixRunTest {
         assertEquals(50, BestMix.MAX_SONGS);
     }
 
+    /** The search's move, against the block taken out of a list and put back. */
+    @Test
+    public void aMoveTakesTheBlockOutAndPutsItBack() {
+        Random r = new Random(1);
+        for (int n = 2; n <= 50; n++) {
+            List<Integer> all = new ArrayList<>();
+            for (int i = 0; i < n; i++) all.add(i);
+            java.util.Collections.shuffle(all, r);
+            int[] order = new int[n], out = new int[n];
+            for (int i = 0; i < n; i++) order[i] = all.get(i);
+            for (int len = 1; len <= Math.min(3, n - 1); len++) {
+                for (int from = 0; from + len <= n; from++) {
+                    for (int to = 0; to + len <= n; to++) {
+                        List<Integer> want = new ArrayList<>(all), block = new ArrayList<>(all.subList(from, from + len));
+                        want.subList(from, from + len).clear();
+                        want.addAll(to, block);
+                        Arrays.fill(out, -1);
+                        BestMix.move(order, from, len, to, out);
+                        assertEquals(len + " at " + from + " to " + to, want.toString(), Arrays.toString(out));
+                    }
+                }
+            }
+        }
+    }
+
     private static List<String> songs(int n) {
         List<String> l = new ArrayList<>();
         for (int i = 0; i < n; i++) l.add("s" + i);

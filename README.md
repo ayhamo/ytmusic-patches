@@ -52,7 +52,7 @@ With Morphe 2.8.0, YouTube Music streams with tokens from Morphe's own server. T
 - Uses Apple Music's beat, key and vocal data for a song when Apple has it.
 - **Transition editor:** set up the mix between two songs yourself, with waveforms, placement and curves.
 - **Mix files:** save your mixes as `.json`, load them again, or import mixes exported from Spotify. A mix can also come as a `.zip` with only the voice or the drums of a song; the app plays these, it can't make them.
-- **Best Mix:** reorders the upcoming songs so each one leads well into the next.
+- **Best Mix:** reorders the upcoming songs so each one leads well into the next. Pairs you have a saved mix for stay together.
 
 ### Player
 - Fullscreen cover that fades into the artwork's colours and follows your finger when you swipe between songs (upright only).

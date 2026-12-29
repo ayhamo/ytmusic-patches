@@ -652,6 +652,12 @@ public final class Planner {
         return String.format(Locale.US, "%.2f", v);
     }
 
+    /** Both keys known and at most 1 step apart on the circle of fifths. */
+    static boolean keysClose(Analysis cur, Analysis next) {
+        int[] a = parsedKey(cur.keyName), b = parsedKey(next.keyName);
+        return a != null && b != null && BlendSearch.scaleSteps(a, b) <= 1;
+    }
+
     /** The build-up (rule 10) alone, else rules 3-6 for a plain v2 blend; null when nothing fits or the grids are missing. */
     static Picks autoTools(Plan p, Analysis cur, Analysis next, Sung sung, boolean history) {
         Grid g = gridOf(cur), tg = gridOf(next);
@@ -676,7 +682,7 @@ public final class Planner {
         double uB = next.loudnessCurve != null && next.loudnessCurve.values != null && next.loudnessCurve.values.length > 0 ? usualLevel(next) : Double.NaN;
         boolean levels = uA > 0 && uB > 0;
         Harmonic h = p.harmonic;
-        boolean keys = h != null && h.confidence >= TRUSTED_KEY && h.score >= TOOL_KEYS;
+        boolean keys = h != null && h.confidence >= TRUSTED_KEY && (h.score >= TOOL_KEYS || keysClose(cur, next));
         double clash = Double.isNaN(p.clash) ? 0 : p.clash;
         boolean midSwap = p.swapMoved == null;
         // rule 3: the lane moves that fit, in their order

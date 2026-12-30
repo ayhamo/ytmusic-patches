@@ -951,7 +951,7 @@ public final class Planner {
 
     /**
      * How long B plays on from its mix-in before its first cue jump, in mix seconds (automix.js
-     * firstCueRun): [D] without cues. The mix-in may then sit that close to B's end (bigbasel #7: B's
+     * firstCueRun): [D] without cues. The mix-in may then sit that close to B's end (a drawn mix: B's
      * line from 146.84 s of a 159 s song, then a jump back to 6 s).
      */
     static double firstCueRun(MixOverride pick, double D) {

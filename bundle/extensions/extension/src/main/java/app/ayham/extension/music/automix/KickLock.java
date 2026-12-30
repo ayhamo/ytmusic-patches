@@ -7,7 +7,8 @@ package app.ayham.extension.music.automix;
  * smoothing, its rise over 10 ms, every 1 ms) are folded into 256 bins of the playing song's beat;
  * the next song's cue moves by the shift (under an eighth of a beat) that lines its profile up,
  * when the two match much better so than as planned (moves). A plan whose measured beats say the next
- * song is further off (Plan.beatShift) has that start tried too. Pure Java.
+ * song is further off (Plan.beatShift) has that start tried too; where the kicks can't be compared at all,
+ * a steady gap between the measured beats is closed as it is (Plan.beatGap). Pure Java.
  */
 public final class KickLock {
     private KickLock() {
@@ -15,6 +16,9 @@ public final class KickLock {
 
     static final double HOP = 0.001;
     static final int BINS = 256, CONTEXT_BEATS = 8, LIMIT = BINS / 8;
+
+    /** The planned match from which the kicks speak for the start as it is. */
+    static final double NEAR_MATCH = 0.3;
 
     /** The shift's match and its gain over the match as planned: the weaker the match, the more it has to gain. */
     static boolean moves(double match, double gain) {
@@ -50,6 +54,7 @@ public final class KickLock {
         @Override
         public String toString() {
             return none != null ? "kick lock: " + none + (Double.isNaN(score) ? "" : " (match " + score + ", gain " + gain + ")")
+                    : Double.isNaN(score) ? String.format(java.util.Locale.US, "kick lock: next song's cue %+.1f ms (by the measured beats, the kicks can't be compared)", shift * 1000)
                     : String.format(java.util.Locale.US, "kick lock: next song's cue %+.1f ms (match %.3f, gain %.3f%s)", shift * 1000, score, gain, beats ? ", where the measured beats point" : "");
         }
     }
@@ -189,6 +194,12 @@ public final class KickLock {
                     return r;
                 }
             }
+        }
+        if (own.none != null && m.beatGap != 0 && !(own.asPlanned >= NEAR_MATCH)) {
+            own.none = null;
+            own.shift = m.beatGap;
+            own.score = own.gain = Double.NaN;
+            own.beats = true;
         }
         return own;
     }

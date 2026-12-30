@@ -287,7 +287,12 @@ public final class Mix {
     /** A plan's shape over [n] points: Automix v2's ladder shapes (drop-in, muffle) or djShape at its bass swap. */
     static float[][] djShape(Planner.Plan m, double D, int n) {
         if ("blend".equals(m.style) && ("dropin".equals(m.shape) || "muffle".equals(m.shape) || "echo".equals(m.shape))) return ladderShape(m, D, n);
-        return djShape(m.style, m.clash, D, m.bpm, m.swapAt, n);
+        return djShape(m, D, n, 0);
+    }
+
+    /** djShape at the plan's own bass swap; one moved for the bass has the playing song hold until it. */
+    static float[][] djShape(Planner.Plan m, double D, int n, double lateSec) {
+        return djShape(m.style, m.clash, D, m.bpm, m.swapAt, n, lateSec, Planner.FOR_THE_BASS.equals(m.swapMoved) ? 0.75 : 0.5);
     }
 
     static float[][] djShape(Planner.Plan m, double D) {
@@ -355,13 +360,17 @@ public final class Mix {
         return djShape(style, clashIn, D, bpm, swapAtIn, n, 0);
     }
 
+    static float[][] djShape(String style, double clashIn, double D, double bpm, double swapAtIn, int n, double lateSec) {
+        return djShape(style, clashIn, D, bpm, swapAtIn, n, lateSec, 0.5);
+    }
+
     /**
      * The same with B held [lateSec] into the mix (mix-file.md rule 2, "A while B is held"): the
      * equal-power trim is worked out from B's heard gain (0 while held, its LATE_RISE_SEC rise, then
      * its curve), so A plays its own curve alone and its trim follows B in. The curves as drawn or
-     * saved don't change (they call this without a delay).
+     * saved don't change (they call this without a delay). [hold]: A starts to fall at the swap, here at the latest.
      */
-    static float[][] djShape(String style, double clashIn, double D, double bpm, double swapAtIn, int n, double lateSec) {
+    static float[][] djShape(String style, double clashIn, double D, double bpm, double swapAtIn, int n, double lateSec, double hold) {
         double clash = clamp(clashIn, 0, 1);
         double beat = bpm > 0 ? 60 / bpm : 0;
         double grid = beat > 0 ? D / beat : 0;
@@ -375,7 +384,7 @@ public final class Mix {
         double top = filter ? glide(1200, 2400, clash) : glide(520, 950, clash);
         double openBy = onBar.applyAsDouble(filter ? 0.6 + 0.18 * clash : 0.45 + 0.25 * clash);
         double from = onBar.applyAsDouble(0.3 - 0.18 * clash), floor = glide(2200, 1100, clash);
-        double fallFrom = Math.max(0, Math.min(Math.min(swapAt, 0.5), grid != 0 ? 1 - 4 / grid : 0.5));
+        double fallFrom = Math.max(0, Math.min(Math.min(swapAt, hold), grid != 0 ? 1 - 4 / grid : 0.5));
         for (int i = 0; i < n; i++) {
             double p = i / (double) (n - 1);
             double hp = h.applyAsDouble(p);
@@ -647,7 +656,7 @@ public final class Mix {
         // trim follows B's 10 ms rise rather than a step between coarser points
         double late = m.inStart > 0 ? m.inStart - m.t0 : 0;
         float[][] dj = p.style.equals("crossfade") ? null : late > 0 && p.shape == null
-                ? djShape(p.style, p.clash, m.D, p.bpm, p.swapAt, (int) Math.max(EP, Math.min(8000, Math.ceil(m.D * 200))), late)
+                ? djShape(p, m.D, (int) Math.max(EP, Math.min(8000, Math.ceil(m.D * 200))), late)
                 : djShape(p, m.D);
         float[][] g = dj != null ? Curves.trimmed(p, dj[0], dj[1]) : Curves.fades(p, m.D);
         float[] gIn = g[0], gOut = g[1];

@@ -72,6 +72,8 @@ public final class Planner {
         public double leadSec;
         /** How far B's measured beats lie from A's inside the blend (seconds of B), past the kick lock's own reach: it tries that start too; 0: near enough, or not sure. */
         public double beatShift;
+        /** How far B's measured beats lie from A's inside the blend (seconds of B) where they are steadily 40 to 120 ms apart: for the kick lock when the kicks can't be compared; 0: not so. */
+        public double beatGap;
         /** The fallback ladder's shape: dropin | muffle, or null. */
         public String shape;
         public double muffleLead = Double.NaN;
@@ -427,7 +429,6 @@ public final class Planner {
             lateNotes = p.warnings;
             p.warnings = before;
         }
-        p.beatShift = beatShift(p, from, to);
         p.curves = Curves.blend(p);
         // a length picked is kept whatever the move (editor.md §6); only a song with no tempo can't take it
         if (ov != null && ov.bars > 0 && !ov.loop() && warnings.size() == notes.size()
@@ -488,6 +489,9 @@ public final class Planner {
             Picks t = autoTools(p, cur, to, carved(sung, cur, to), !s.noHistory);
             if (t != null) applyTools(p, t);
         }
+        // (after the tools: a build-up moves the next song's start)
+        p.beatShift = beatShift(p, from, to);
+        p.beatGap = beatGap(p, from, to);
         return p;
     }
 
@@ -698,7 +702,7 @@ public final class Planner {
         Harmonic h = p.harmonic;
         boolean keys = h != null && h.confidence >= TRUSTED_KEY && (h.score >= TOOL_KEYS || keysClose(cur, next));
         double clash = Double.isNaN(p.clash) ? 0 : p.clash;
-        boolean midSwap = p.swapMoved == null;
+        boolean midSwap = p.swapMoved == null || FOR_THE_BASS.equals(p.swapMoved);
         // rule 3: the lane moves that fit, in their order
         List<String[]> fits = new ArrayList<>();
         double aRise = levels ? ratio(aL.apply(0.5, 1.0), aL.apply(0.0, 0.5)) : Double.NaN;
@@ -837,7 +841,7 @@ public final class Planner {
             for (int k = 0; k < 3; k++) o.setLane(k, lanes[k]);
             o.setLane(MixOverride.FX, t.fx != null ? t.fx[0] : "none");
             o.setLane(MixOverride.FX + 1, t.looping != null ? t.looping[0] : "none");
-            Curves pc = MixOverride.presetCurves(o, D, p.beatSec, p.barSec / 4, p.glide);
+            Curves pc = MixOverride.presetCurves(o, D, p.beatSec, p.barSec / 4, p.glide, FOR_THE_BASS.equals(p.swapMoved) ? p.swapAt : Double.NaN);
             if (pc == null) return;
             if (p.curves.out.containsKey("rate")) pc.out.put("rate", p.curves.out.get("rate"));
             if (p.curves.in.containsKey("rate")) pc.in.put("rate", p.curves.in.get("rate"));
@@ -1408,6 +1412,8 @@ public final class Planner {
                 swap.moved = "off a bar both sing on, " + (by > 0 ? "+" : "") + by + " bar" + (Math.abs(by) == 1 ? "" : "s");
             }
         }
+        // (a muffle has its own rule for its swap, above; a next song that comes in late is silent where its bass is read)
+        if (swap != null && shape == null && !(pick != null && pick.in != null && pick.in.delaySec > 0)) swap = bassSwap(swap, cur, next, mixOut, outSpan, mixIn, inPerOut, effBars, sung.out);
 
         Plan p = new Plan();
         p.style = "blend";
@@ -2709,6 +2715,56 @@ public final class Planner {
         return Math.abs(d) > KickLock.LIMIT / (double) KickLock.BINS ? Math.round(d * m.beatSec * ck.inPerOut * 1e4) / 1e4 : 0;
     }
 
+    static final int NEAR_BEATS = 8;
+    static final double NEAR_SPREAD_SEC = 0.015, NEAR_EARLY_SEC = 0.04, NEAR_LATE_SEC = 0.05, NEAR_MAX_SEC = 0.12;
+
+    /**
+     * How far the next song's measured beats lie from the playing one's inside the blend, in its own seconds:
+     * each beat against the nearest one of the other song, in the mix's time. Only a steady gap that is heard
+     * (40 ms early or 50 ms late, to 120 ms) and doesn't take the mix-in before the song's start; else 0.
+     */
+    static double beatGap(Plan m, Analysis cur, Analysis next) {
+        if (!"blend".equals(m.style) || m.shape != null || !(m.beatSec > 0) || cur == null || next == null
+                || cur.tailBeats == null || cur.tailBeats.beats == null || next.headBeats == null || next.headBeats.beats == null) return 0;
+        KickLock.Clocks ck = KickLock.blendClocks(m);
+        double[] a = heardAt(cur.tailBeats.beats, ck.out, ck.D), b = heardAt(next.headBeats.beats, ck.in, ck.D);
+        if (a.length < NEAR_BEATS || b.length < NEAR_BEATS) return 0;
+        // (a song read at half the other's tempo: its fewer beats are the ones paired)
+        boolean fewer = a.length < b.length * 0.75;
+        double[] from = fewer ? a : b, to = fewer ? b : a, gaps = new double[from.length];
+        for (int i = 0; i < from.length; i++) {
+            double gap = 9;
+            for (double u : to) if (Math.abs(from[i] - u) < Math.abs(gap)) gap = from[i] - u;
+            gaps[i] = fewer ? -gap : gap;
+        }
+        double gap = middle(gaps);
+        for (int i = 0; i < gaps.length; i++) gaps[i] = Math.abs(gaps[i] - gap);
+        if (middle(gaps) > NEAR_SPREAD_SEC || Math.abs(gap) > NEAR_MAX_SEC || gap > -NEAR_EARLY_SEC && gap < NEAR_LATE_SEC) return 0;
+        // (heard seconds into the next song's: its own speed in the mix)
+        double shift = gap * (ck.in.applyAsDouble(ck.D) - ck.in.applyAsDouble(0)) / ck.D;
+        return m.mixInTrackTime + shift >= 0 ? Math.round(shift * 1e4) / 1e4 : 0;
+    }
+
+    /** The beats a song plays inside the blend, in the mix's seconds by its [clock]. */
+    private static double[] heardAt(double[] beats, java.util.function.DoubleUnaryOperator clock, double D) {
+        double from = clock.applyAsDouble(0) - 0.1, to = clock.applyAsDouble(D) + 0.1;
+        return Arrays.stream(beats).filter(t -> t >= from && t <= to).map(t -> {
+            double lo = -1, hi = D + 1;
+            for (int k = 0; k < 40; k++) {
+                double mid = (lo + hi) / 2;
+                if (clock.applyAsDouble(mid) < t) lo = mid;
+                else hi = mid;
+            }
+            return (lo + hi) / 2;
+        }).toArray();
+    }
+
+    private static double middle(double[] values) {
+        double[] v = values.clone();
+        Arrays.sort(v);
+        return v[v.length / 2];
+    }
+
     /** The beats inside [from, to] as one phase of a beat [iv] long, counted from [from]; NaN: under 8, or they don't agree. */
     private static double beatPhase(double[] beats, double from, double to, double iv) {
         double x = 0, y = 0;
@@ -2845,6 +2901,48 @@ public final class Planner {
     static final class Swap {
         double at;
         String moved;
+    }
+
+    /** [Swap.moved] of a bass swap that waits for (or comes with) the next song's bass. */
+    static final String FOR_THE_BASS = "for the bass";
+    static final double SWAP_BASS = 0.3, SWAP_AFTER_SEC = 8, SWAP_SAVES_SEC = 1;
+
+    /**
+     * The bass swap where the next song really has bass: of the bars from a quarter to three quarters of the
+     * blend where the playing song isn't singing, the one with the shortest stretch without bass, when that is
+     * at least 1 s shorter than at [swap]. Else [swap].
+     */
+    static Swap bassSwap(Swap swap, Analysis cur, Analysis next, double mixOut, double outSpan, double mixIn, double inPerOut, int bars, double[][] spans) {
+        if (cur.bassCurve == null || next.bassCurve == null) return swap;
+        double usual = noBass(swap.at, cur, next, mixOut, outSpan, mixIn, inPerOut), least = usual, best = swap.at;
+        for (int k = 1; k < bars; k++) {
+            double f = k / (double) bars;
+            if (f < 0.25 || f > 0.75) continue;
+            double r = voiceRisk(cur, mixOut + f * outSpan - 0.5, mixOut + f * outSpan + 0.5, spans);
+            if (!Double.isNaN(r) && r >= SWAP_SINGING) continue;
+            double x = noBass(f, cur, next, mixOut, outSpan, mixIn, inPerOut);
+            if (x < least - 1e-6 && usual - x >= SWAP_SAVES_SEC) {
+                best = f;
+                least = x;
+            }
+        }
+        if (best == swap.at) return swap;
+        Swap s = new Swap();
+        s.at = best;
+        s.moved = FOR_THE_BASS;
+        return s;
+    }
+
+    /** The longest stretch without bass over a blend and the 8 s after it, with the swap at [f] of it. */
+    private static double noBass(double f, Analysis cur, Analysis next, double mixOut, double outSpan, double mixIn, double inPerOut) {
+        double run = 0, max = 0;
+        for (double t = 0; t < outSpan + SWAP_AFTER_SEC; t += 0.1) {
+            double m = t < f * outSpan ? bassMean(cur, mixOut + t, mixOut + t + 0.1)
+                    : bassMean(next, mixIn + t * inPerOut, mixIn + t * inPerOut + 0.1);
+            run = or0(m) >= SWAP_BASS ? 0 : run + 0.1;
+            max = Math.max(max, run);
+        }
+        return max;
     }
 
     /** The bass swap by the playing song's voice: the bar nearest the middle, moved off a sung line. */

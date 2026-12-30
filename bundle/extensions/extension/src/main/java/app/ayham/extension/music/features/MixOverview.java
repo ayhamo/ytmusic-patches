@@ -1105,8 +1105,8 @@ final class MixOverview {
     private static void startDraw(int lane) {
         Overview s = Automix.overview();
         if (s.pairKey == null || s.toId == null || s.why != null) return;
-        if (s.loop != null || s.plan == null) {
-            // on a loop mix: Custom first, and the drawing once the blend is planned for it
+        if (s.loop != null || s.plan == null || s.plan.leadSec > 0) {
+            // on a loop mix or a quiet opening (Custom can't play it): Custom first, and the drawing once that is planned
             pendingDrawPair = s.pairKey;
             pendingDrawLane = lane;
             MixOverride o = current();
@@ -1280,8 +1280,8 @@ final class MixOverview {
         lit(curveChips[DrawEdit.KEYS.length], drawKey == null);
         enable(undoChip, undo.has(String.valueOf(s.pairKey)));
         if (blend && drawKey != null) set(repUnit, "sec".equals(ctxOf(s).unit) ? " s" : " beats");
-        // Draw picked on the loop mix: started once the blend is planned for that pair
-        if (pendingDrawPair != null && blend && s.editable && pendingDrawPair.equals(s.pairKey)) {
+        // Draw picked on a loop mix or a quiet opening: started once the custom mix is planned for that pair
+        if (pendingDrawPair != null && blend && !(s.plan.leadSec > 0) && s.editable && pendingDrawPair.equals(s.pairKey)) {
             pendingDrawPair = null;
             startDraw(pendingDrawLane);
         } else if (pendingDrawPair != null && !pendingDrawPair.equals(s.pairKey)) {

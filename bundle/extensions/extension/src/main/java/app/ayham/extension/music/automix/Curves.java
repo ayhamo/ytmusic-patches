@@ -37,7 +37,7 @@ public final class Curves {
         if (!style.equals("crossfade")) {
             // a late entry: A's trim from B's heard gain, as the engine plays it (Mix.planned)
             double late = m.inDelaySec > 0 && m.shape == null ? Math.min(m.inDelaySec, D) : 0;
-            float[][] s = late > 0 ? Mix.djShape(m.style, m.clash, D, m.bpm, m.swapAt, samples(D), late) : Mix.djShape(m, D, samples(D));
+            float[][] s = late > 0 ? Mix.djShape(m, D, samples(D), late) : Mix.djShape(m, D, samples(D));
             float[][] g = trimmed(m, s[0], s[1]);
             c.out.put("gain", points(g[1], D));
             c.in.put("gain", points(g[0], D));

@@ -1943,8 +1943,8 @@ public final class Automix {
     }
 
     /**
-     * Automix v2's kick lock (crossfade.js kickLockFor): the next song's cue moved a few ms so both
-     * songs' kicks land together, read from the decoded end and opening. The plan as it was when
+     * Automix v2's kick lock (crossfade.js kickLockFor): the next song's cue moved so both songs' kicks
+     * land together, a few ms, or up to half a beat where its measured beats say so; read from the decoded end and opening. The plan as it was when
      * there is nothing to move or the audio is missing.
      */
     private static Planner.Plan kickLocked(Planner.Plan p, String id, String next) {

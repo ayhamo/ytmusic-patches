@@ -179,4 +179,23 @@ public class KickLockTest {
         for (int i = 0; i < want.length; i++) want[i] = low[i * 14];
         assertArrayEquals(want, s.data, 0f);
     }
+
+    private static KickLock.Result lock(double shift, double late) {
+        Planner.Plan p = blend(0.5);
+        p.beatShift = shift;
+        return KickLock.kickLock(p, KickLock.kickSource(kicks(0.5, 0), SR, 0, 0, 40), KickLock.kickSource(kicks(0.5, (late + 0.5) % 0.5), SR, 0, 0, 40));
+    }
+
+    @Test
+    public void beatsFarOffTheGridAreFollowedWhereTheKicksAgree() {
+        for (double late : new double[]{0.15, -0.12, 0.2}) {
+            assertNotNull(late + " s: too far for the kicks alone", lock(0, late).none);
+            KickLock.Result k = lock(late + 0.01, late);
+            assertNull(k.toString(), k.none);
+            assertEquals(k.toString(), late, k.shift, 0.004);
+            assertTrue(k.beats);
+            assertNotNull("a wrong hint", lock(late > 0 ? late - 0.25 : late + 0.25, late).none);
+        }
+        assertEquals("kicks 20 ms apart keep their own fix", 0.02, lock(0.15, 0.02).shift, 0.004);
+    }
 }

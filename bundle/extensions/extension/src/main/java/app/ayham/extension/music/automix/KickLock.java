@@ -6,7 +6,8 @@ package app.ayham.extension.music.automix;
  * flam. Over the blend and 8 beats either side, each song's kick onsets (35-140 Hz level, 10 ms
  * smoothing, its rise over 10 ms, every 1 ms) are folded into 256 bins of the playing song's beat;
  * the next song's cue moves by the shift (under an eighth of a beat) that lines its profile up,
- * when the two match much better so than as planned (moves). Pure Java.
+ * when the two match much better so than as planned (moves). A plan whose measured beats say the next
+ * song is further off (Plan.beatShift) has that start tried too. Pure Java.
  */
 public final class KickLock {
     private KickLock() {
@@ -36,11 +37,20 @@ public final class KickLock {
     public static final class Result {
         public String none;
         public double shift = Double.NaN, score = Double.NaN, gain = Double.NaN;
+        /** The match without the shift. */
+        double asPlanned = Double.NaN;
+        /** Found from the measured beats' start. */
+        public boolean beats;
+
+        /** The match with the shift, if there is one. */
+        double got() {
+            return none == null ? score : asPlanned;
+        }
 
         @Override
         public String toString() {
             return none != null ? "kick lock: " + none + (Double.isNaN(score) ? "" : " (match " + score + ", gain " + gain + ")")
-                    : String.format(java.util.Locale.US, "kick lock: next song's cue %+.1f ms (match %.3f, gain %.3f)", shift * 1000, score, gain);
+                    : String.format(java.util.Locale.US, "kick lock: next song's cue %+.1f ms (match %.3f, gain %.3f%s)", shift * 1000, score, gain, beats ? ", where the measured beats point" : "");
         }
     }
 
@@ -161,6 +171,31 @@ public final class KickLock {
             return r;
         }
         if (!Planner.kickLockAllowed(m) || !(interval > 0)) return null;
+        Result own = match(m, outSide, inSide);
+        // the start the measured beats point to, where the real kicks agree with it much better
+        if (m.beatShift != 0 && !Double.isNaN(own.asPlanned) && m.mixInTrackTime + m.beatShift >= 0) {
+            Planner.Plan q = m.copy();
+            q.mixInTrackTime += m.beatShift;
+            Result at = match(q, outSide, inSide);
+            if (!Double.isNaN(at.asPlanned)) {
+                double got = at.got(), gain = Math.round((got - own.asPlanned) * 1000) / 1000.0;
+                if (got > own.got() && moves(got, gain)) {
+                    Result r = new Result();
+                    r.shift = m.beatShift + (at.none == null ? at.shift : 0);
+                    r.score = got;
+                    r.gain = gain;
+                    r.asPlanned = own.asPlanned;
+                    r.beats = true;
+                    return r;
+                }
+            }
+        }
+        return own;
+    }
+
+    /** The two songs' kicks over a blend: the shift that lines them up, or why none. */
+    private static Result match(Planner.Plan m, Side outSide, Side inSide) {
+        double interval = m.beatSec;
         Clocks ck = blendClocks(m);
         double context = CONTEXT_BEATS * interval;
         Onsets outAt = kickOnsets(outSide, ck.out.applyAsDouble(-context) - 0.05, ck.out.applyAsDouble(ck.D + context) + 0.05);
@@ -206,6 +241,7 @@ public final class KickLock {
         for (int sh = -LIMIT; sh <= LIMIT; sh++) if (score(L, R, sh, norm) > score(L, R, best, norm)) best = sh;
         r.score = Math.round(score(L, R, best, norm) * 1000) / 1000.0;
         r.gain = Math.round((score(L, R, best, norm) - score(L, R, 0, norm)) * 1000) / 1000.0;
+        r.asPlanned = Math.round(score(L, R, 0, norm) * 1000) / 1000.0;
         if (Math.abs(best) >= LIMIT || !moves(r.score, r.gain)) {
             r.none = "the kicks already line up, or match too loosely";
             return r;

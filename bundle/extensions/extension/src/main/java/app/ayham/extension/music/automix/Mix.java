@@ -546,9 +546,15 @@ public final class Mix {
         // (B's cue jumps: YT's player can't jump, so it takes B over on the last cue's stretch, at
         // least CUE_TAKEOVER_SEC into it; mix-file.md rule 2)
         if (m.in.cueV != null) m.elementAt = Math.max(m.elementAt, m.t0 + p.cuesIn[p.cuesIn.length - 1][0] + CUE_TAKEOVER_SEC);
+        m.askAt = Math.min(Math.min(m.t0 + m.D / 2, m.t0 + m.D - 1.5 - NEXT_LEAD), m.outEnd - 1.5);
+        if (p.leadSec > 0) {
+            // under a quiet opening the playing song is the one heard until its lead is over: its title and lyrics
+            // stay that long, and the next song's player takes over that much later
+            m.askAt = Math.min(m.t0 + p.leadSec, m.outEnd - 1.5);
+            m.elementAt = Math.max(m.elementAt, m.askAt + 1.5 + NEXT_LEAD);
+        }
         m.in.needFrom = deckIn - 1;
         m.in.needTo = m.in.deckAt(m.elementAt) + 30;
-        m.askAt = Math.min(Math.min(m.t0 + m.D / 2, m.t0 + m.D - 1.5 - NEXT_LEAD), m.outEnd - 1.5);
         shape(m, p, rate);
         return m;
     }

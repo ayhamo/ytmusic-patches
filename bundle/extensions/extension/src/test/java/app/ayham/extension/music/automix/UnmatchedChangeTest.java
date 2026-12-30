@@ -111,9 +111,87 @@ public class UnmatchedChangeTest {
         assertTrue("in at " + p.mixInTrackTime, p.mixInTrackTime > 0.4 && p.mixInTrackTime <= 1);
     }
 
+    /** A next song that opens quietly until [quiet], with no beat there. */
+    private static Analysis opens(double quiet) {
+        Analysis b = song("b", 80, t -> t < quiet ? -25 : -10);
+        b.bassCurve = curve(200, t -> t < quiet ? 0 : 1);
+        return b;
+    }
+
     @Test
-    public void noHoleBeforeASongThatStartsQuietly() {
-        assertFalse(plan(song("a", 120, fades(190)), song("b", 80, t -> t < 8 ? -25 : -10)).segue);
+    public void aQuietOpeningStartsUnderThePlayingSongsEnd() {
+        for (double quiet : new double[]{4, 8, 13}) {
+            Planner.Plan p = plan(song("a", 120, LOUD), opens(quiet));
+            assertTrue(p.toString(), p.segue && p.leadSec > 0);
+            double full = p.mixOutTrackTime + quiet - p.mixInTrackTime;
+            assertTrue(quiet + " s: full at " + full, full > 197 && full < 199.5);
+            assertTrue(p.mixOutTrackTime + p.durationSec <= 200);
+            Mix m = Mix.blend(p, "a", "b", 200);
+            assertEquals("the playing song isn't lowered during the lead", 1, m.out.gain.at(m.t0 + p.leadSec - 0.05), 0.001);
+            assertEquals(0, m.out.gain.at(m.t0 + m.D), 1e-3);
+            assertTrue("the next one is never held back", m.in.gain.at(m.t0 + 0.015) > 0.99);
+            // YT's title and lyrics stay on the playing song that long (or until 1.5 s before its end), and its player still has time to load
+            assertEquals(Math.min(m.t0 + p.leadSec, m.outEnd - 1.5), m.askAt, 1e-9);
+            assertTrue(m.askAt > m.t0 + p.leadSec - 1.5 && m.elementAt >= m.askAt + 1.5 + Mix.NEXT_LEAD - 1e-9);
+        }
+    }
+
+    @Test
+    public void notWithAnOpeningThatIsLongHasABeatOrIsSungOverTheLastLine() {
+        Analysis a = song("a", 120, LOUD), beat = song("b", 80, t -> t < 8 ? -25 : -10);
+        Planner.Sung over = new Planner.Sung(), after = new Planner.Sung();
+        over.out = after.out = new double[][]{{150, 199}};
+        over.in = new double[][]{{0, 8}};
+        after.in = new double[][]{{20, 60}};
+        assertEquals(0, plan(a, opens(20)).leadSec, 0);
+        assertEquals(0, plan(a, beat).leadSec, 0);
+        assertEquals(0, plan(a, opens(8), over, null).leadSec, 0);
+        assertTrue(plan(a, opens(8), after, null).leadSec > 8);
+        assertEquals("a playing song gone quiet itself", 0, plan(song("a", 120, t -> t < 170 ? -10 : -28), opens(8)).leadSec, 0);
+    }
+
+    @Test
+    public void aQuietOpeningMovedByHandKeepsItsKind() {
+        Analysis a = song("a", 120, LOUD), b = opens(8);
+        Planner.Plan own = plan(a, b), p = plan(a, b, null, placed(own.mixOutTrackTime - 3, own.mixInTrackTime));
+        assertEquals(own.leadSec, p.leadSec, 1e-9);
+        assertEquals(own.mixOutTrackTime - 3, p.mixOutTrackTime, 1e-6);
+        // later than Auto's own place, with the playing song already past that
+        double at = own.mixOutTrackTime;
+        Planner.Plan late = Planner.plan(new Planner.Settings(), "a", "b", a, b, 200, at - 5, at + 0.1, null, placed(at + 0.2, own.mixInTrackTime), 1, 1);
+        assertEquals(own.leadSec, late.leadSec, 1e-9);
+        // the opening skipped: the two fade across each other
+        Planner.Plan skipped = plan(a, b, null, placed(at, 20));
+        assertTrue(skipped.toString(), skipped.leadSec == 0 && !skipped.segue && skipped.handoff);
+        assertEquals(own.durationSec, skipped.durationSec, 1e-9);
+        Mix m = Mix.blend(skipped, "a", "b", 200);
+        assertTrue(m.out.gain.at(m.t0 + m.D * 0.6) < 0.8);
+    }
+
+    @Test
+    public void aQuietOpeningNeverRunsPastThePlayingSongsEnd() {
+        Analysis a = song("a", 120, LOUD), b = opens(8);
+        // seeked to where its length no longer fits: what Auto plays from there
+        for (double earliest : new double[]{192, 196}) {
+            Planner.Plan p = Planner.plan(new Planner.Settings(), "a", "b", a, b, 200, earliest - 5, earliest, null, placed(150, plan(a, b).mixInTrackTime), 1, 1);
+            assertEquals(p.toString(), 0, p.leadSec, 0);
+            assertFalse(p.toString(), p.segue);
+        }
+        // dragged to the end at a playlist speed
+        Planner.Plan own = Planner.plan(new Planner.Settings(), "a", "b", a, b, 200, 20, 26.5, null, null, 1.05, 0.96);
+        Planner.Plan p = Planner.plan(new Planner.Settings(), "a", "b", a, b, 200, 20, 26.5, null, placed(1000, own.mixInTrackTime), 1.05, 0.96);
+        assertTrue(p.toString(), p.leadSec > 0);
+        assertEquals(199.9, p.mixOutTrackTime + p.durationSec * 1.05, 1e-3);
+        assertEquals(Planner.windowLimits(p, 200, 200, 26.5)[1], p.mixOutTrackTime, 1e-3);
+    }
+
+    @Test
+    public void atAPlaylistSpeedTheFullPartStillComesJustBeforeTheEnding() {
+        Planner.Plan p = Planner.plan(new Planner.Settings(), "a", "b", song("a", 120, LOUD), opens(8), 200, 20, 26.5, null, null, 1.05, 0.96);
+        assertTrue(p.toString(), p.leadSec > 0);
+        double full = p.mixOutTrackTime + (8 - p.mixInTrackTime) / 0.96 * 1.05;
+        assertTrue("full at " + full, full > 197 && full < 199.5);
+        assertTrue(p.mixOutTrackTime + p.durationSec * 1.05 <= 200);
     }
 
     @Test
@@ -196,5 +274,26 @@ public class UnmatchedChangeTest {
             for (double[] q : hp) assertTrue(q[0] < 0.1 || q[1] == 200);
         }
         assertTrue("only " + seen + " of 4 pairs got an echo", seen >= 3);
+    }
+
+    private static Analysis.BeatSide beats(double from) {
+        Analysis.BeatSide b = new Analysis.BeatSide();
+        b.bpm = 120;
+        b.beats = new double[80];
+        for (int i = 0; i < 80; i++) b.beats[i] = from + i * 0.5;
+        b.downbeats = new double[0];
+        return b;
+    }
+
+    @Test
+    public void theMeasuredBeatsSayHowFarTheNextSongIsOffPastTheKickLocksReach() {
+        for (double late : new double[]{0.12, -0.1, 0, 0.03, -0.05}) {
+            Analysis a = song("a", 120, LOUD), b = song("b", 120, LOUD);
+            a.tailBeats = beats(160);
+            b.headBeats = beats(late);
+            Planner.Plan p = plan(a, b);
+            assertEquals(p.toString(), "blend", p.style);
+            assertEquals(p.toString(), Math.abs(late) > 0.0625 ? late : 0, p.beatShift, 0.01);
+        }
     }
 }

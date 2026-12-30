@@ -771,7 +771,7 @@ public final class MixOverride {
                 c.out.put("gain", at(D, new double[][]{{0, 1}, {1, 0}}));
                 c.in.put("gain", at(D, new double[][]{{0, 0}, {1, 1}}));
                 break;
-            // Spotify's (editor.md §3, measured 2026-12-11 on DJ club and bearsjourney recordings): B full from the
+            // Spotify's (editor.md §3, measured 2026-12-11 on recordings of Spotify mixes): B full from the
             // window's start, A full to its last beat and out over it
             case "overlap":
                 c.out.put("gain", at(D, new double[][]{{0, 1}, {1 - 2 * hb, 1}, {1, 0}}));

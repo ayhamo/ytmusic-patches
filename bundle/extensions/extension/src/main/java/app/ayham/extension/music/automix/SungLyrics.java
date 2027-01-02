@@ -37,6 +37,8 @@ final class SungLyrics {
     private static final Map<String, Boolean> asking = new ConcurrentHashMap<>();
     /** A lookup that failed (network) is asked again a minute later. */
     private static final Map<String, Long> failedAt = new ConcurrentHashMap<>();
+    /** Songs whose lookup failed once: a second failure is taken as "no synced lyrics" until the app restarts. */
+    private static final java.util.Set<String> failedOnce = ConcurrentHashMap.newKeySet();
     /** When a song's saved answer was last looked for and not found: the file is checked every 5 s at most. */
     private static final Map<String, Long> missingAt = new ConcurrentHashMap<>();
 
@@ -120,8 +122,13 @@ final class SungLyrics {
                     save(c, id, lines);
                     Log.i(TAG, String.format("%s: %s", id, s.length == 0 ? "no synced lyrics, the vocal mask decides where it is sung"
                             : s.length + " synced lyric lines decide where it is sung"));
-                } else {
+                } else if (failedOnce.add(id) || app.ayham.extension.music.features.Features.offline()) {
                     failedAt.put(id, android.os.SystemClock.elapsedRealtime());
+                } else {
+                    // Morphe 2.9.0's providers throw where they said "none" before (a lookup not in their
+                    // cache yet too): asking all of them every minute would keep the mix waiting. Not saved.
+                    keep(id, new ArrayList<>());
+                    Log.i(TAG, id + ": lyrics lookup failed twice, the vocal mask decides where it is sung");
                 }
             } catch (Throwable t) {
                 failedAt.put(id, android.os.SystemClock.elapsedRealtime());
@@ -161,9 +168,18 @@ final class SungLyrics {
             if (lyrics == null || !(boolean) lyrics.getClass().getMethod("synced").invoke(lyrics)) continue;
             List<?> lines = (List<?>) lyrics.getClass().getMethod("lines").invoke(lyrics);
             List<Planner.LineShape> shapes = shapes(lines, title, artist);
-            if (!shapes.isEmpty()) return shapes;
+            if (timed(shapes)) return shapes;
         }
         return errors ? null : new ArrayList<>();
+    }
+
+    /** Fewer lines than this with a time above 0 are not synced lyrics: some providers send every line at 0:00. */
+    private static final int MIN_TIMED = 4;
+
+    static boolean timed(List<Planner.LineShape> lines) {
+        int n = 0;
+        for (Planner.LineShape l : lines) if (l.start > 0) n++;
+        return n >= MIN_TIMED;
     }
 
     /**
@@ -232,6 +248,12 @@ final class SungLyrics {
                 lines.add(new Planner.LineShape(l.getDouble("start"), l.isNull("end") ? Double.NaN : l.getDouble("end"), l.getInt("words"), wt,
                         l.optBoolean("credit")));
             }
+            // saved before lines all at 0:00 were refused: asked again
+            if (!lines.isEmpty() && !timed(lines)) {
+                //noinspection ResultOfMethodCallIgnored
+                f.delete();
+                return null;
+            }
             return lines.isEmpty() && System.currentTimeMillis() - f.lastModified() > EMPTY_MS ? null : lines;
         } catch (Throwable t) {
             return null;
@@ -264,6 +286,7 @@ final class SungLyrics {
         known.clear();
         knownLoop.clear();
         failedAt.clear();
+        failedOnce.clear();
         missingAt.clear();
         File[] fs = new File(c.getFilesDir(), "automix/lyrics").listFiles();
         if (fs != null) for (File f : fs) f.delete();

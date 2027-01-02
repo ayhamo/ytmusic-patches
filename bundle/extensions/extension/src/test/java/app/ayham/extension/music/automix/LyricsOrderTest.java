@@ -23,4 +23,14 @@ public class LyricsOrderTest {
         assertEquals(Arrays.asList("Captions", "Spotify", "YTMusic", "QQ", "NetEase", "KuGou", "Luna", "PetitLyrics", "AMLL", "LunaBeat", "Lyricify",
                 "Deezer", "SpicyLyrics", "Kuwo"), off);
     }
+
+    @Test
+    public void linesAllAtZeroAreNotSynced() {
+        List<Planner.LineShape> zero = new ArrayList<>(), timed = new ArrayList<>();
+        for (int i = 0; i < 20; i++) zero.add(new Planner.LineShape(0, Double.NaN, 4, null, false));
+        for (int i = 0; i < 4; i++) timed.add(new Planner.LineShape(10 + i, Double.NaN, 4, null, false));
+        assertEquals(false, SungLyrics.timed(zero));
+        assertEquals(true, SungLyrics.timed(timed));
+        assertEquals(false, SungLyrics.timed(timed.subList(0, 3)));
+    }
 }

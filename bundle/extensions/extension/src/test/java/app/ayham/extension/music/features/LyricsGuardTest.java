@@ -64,4 +64,11 @@ public class LyricsGuardTest {
         assertFalse(LyricsGuard.scriptMismatch("Song", "Artist", Arrays.asList(
                 "We dance all night in the city lights", "you say 我爱你 and I smile", "never let me go tonight")));
     }
+
+    @Test
+    public void aFailedProviderIsAMissToo() {
+        assertTrue(LyricsGuard.missed("NOT_FOUND"));
+        assertTrue(LyricsGuard.missed("ERROR"));
+        assertFalse(LyricsGuard.missed("LOADING"));
+    }
 }

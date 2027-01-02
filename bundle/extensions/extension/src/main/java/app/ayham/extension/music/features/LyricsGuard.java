@@ -127,8 +127,13 @@ public final class LyricsGuard {
         return true;
     }
 
+    /** No lyrics shown: no provider has them, or (Morphe 2.9.0) one of them failed and the others had none. */
+    static boolean missed(String state) {
+        return "NOT_FOUND".equals(state) || "ERROR".equals(state);
+    }
+
     private static void onState(String state) {
-        if (!"NOT_FOUND".equals(state)) return;
+        if (!missed(state)) return;
         String video = currentVideo();
         if (video == null || video.isEmpty() || retried.contains(video)) return;
         // lyrics.md §11.7: offline no provider is asked, and the one retry is kept for when it's back
@@ -142,7 +147,7 @@ public final class LyricsGuard {
             Field stateField = manager.getClass().getDeclaredField("state");
             stateField.setAccessible(true);
             Object state = stateField.get(manager);
-            if (state == null || !"NOT_FOUND".equals(state.toString())) return;
+            if (state == null || !missed(state.toString())) return;
             if (Features.offline()) return; // went offline in the 2 s: the retry isn't spent
             if (!video.equals(currentVideo()) || !retried.add(video)) return;
             bypassVideo = video;

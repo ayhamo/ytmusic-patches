@@ -67,6 +67,11 @@ final class AnimatedCover {
     private static boolean running;
     /** The clip's length (0 or less: unknown), and how often its frames were read for the letterbox zoom. */
     private static int clipMs, zoomLooks;
+    /** How many of the last looks in a row found a strip between bars over half the frame, and its zoom. */
+    private static int stripLooks;
+    private static float stripZoom;
+    /** That many (4 a second) before it counts: a dark scene can look so for a moment. */
+    private static final int STRIP_LOOKS = 6;
 
     private AnimatedCover() {
     }
@@ -290,6 +295,36 @@ final class AnimatedCover {
         return current > 1f ? current : Math.max(1f, Math.min(1.6f, measured));
     }
 
+    /**
+     * A wide picture in a tall clip, or a strip in a wide one: bars of much the same size above and below
+     * that leave a quarter to half of the height. The zoom that takes them off, else 1.
+     */
+    static float stripZoom(int[] px, int w, int h) {
+        if (w < 4 || h < 16 || isBlackRow(px, w, h / 2)) return 1f;
+        int top = 0, bottom = 0;
+        while (top < h / 2 && isBlackRow(px, w, top)) top++;
+        while (bottom < h / 2 && isBlackRow(px, w, h - 1 - bottom)) bottom++;
+        int active = h - top - bottom;
+        return active >= h / 4 && active < h / 2 && Math.abs(top - bottom) <= 2 ? h / (float) active : 1f;
+    }
+
+    /** A video loop's file (not a canvas or Apple's cover). */
+    static boolean loopFile(String path) {
+        return path != null && path.substring(path.lastIndexOf('/') + 1).startsWith("mv_");
+    }
+
+    /** The loop is a strip between bars (cut before such videos were refused): gone for good, the cover shows. */
+    private static void dropStrip() {
+        java.io.File f = new java.io.File(playingUrl.startsWith("file://") ? playingUrl.substring(7) : playingUrl);
+        Log.i(TAG, "canvas: " + f.getName() + " is a strip between black bars: dropped");
+        stop();
+        CanvasCache.none(f.getAbsolutePath());
+        for (java.io.File side : VideoCanvas.besides(f)) //noinspection ResultOfMethodCallIgnored
+            side.delete();
+        //noinspection ResultOfMethodCallIgnored
+        f.delete();
+    }
+
     private static boolean isBlackRow(int[] px, int w, int y) {
         int step = Math.max(1, w / 16), sum = 0, n = 0;
         for (int x = 0; x < w; x += step, n++) {
@@ -327,7 +362,17 @@ final class AnimatedCover {
         if (measuring) zoomLooks++;
         int[] px = new int[sz[0] * sz[1]];
         sample.getPixels(px, 0, sz[0], 0, 0, sz[0], sz[1]);
-        float z = nextZoom(zoom, letterboxZoom(px, sz[0], sz[1]));
+        if (measuring) {
+            float strip = stripZoom(px, sz[0], sz[1]);
+            // the picture's edges may move by a row between looks: the smallest bars seen count
+            stripZoom = strip <= 1f ? 1f : stripLooks == 0 ? strip : Math.min(stripZoom, strip);
+            stripLooks = strip > 1f ? stripLooks + 1 : 0;
+            if (stripLooks == STRIP_LOOKS && loopFile(playingUrl)) {
+                dropStrip();
+                return;
+            }
+        }
+        float z = stripLooks >= STRIP_LOOKS && zoom <= 1f ? stripZoom : nextZoom(zoom, letterboxZoom(px, sz[0], sz[1]));
         if (Math.abs(z - zoom) > 0.03f) {
             Log.i(TAG, "canvas: letterbox zoom " + zoom + " -> " + z);
             zoom = z;
@@ -948,7 +993,7 @@ final class AnimatedCover {
         cardFit = null; // with fitWas emptied, fit() can't tell the full-screen fit is still on the view
         prepared = false;
         running = false;
-        clipMs = zoomLooks = 0;
+        clipMs = zoomLooks = stripLooks = 0;
     }
 
     /**

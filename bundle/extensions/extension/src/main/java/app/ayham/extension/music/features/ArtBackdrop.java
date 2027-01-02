@@ -113,6 +113,7 @@ final class ArtBackdrop {
         if (thumb == null || !(thumb.getParent() instanceof ViewGroup) || W == 0 || H == 0) return;
         // the top shown image over the art: YT's, or the song cover laid over it
         ViewGroup group = (ViewGroup) thumb.getParent();
+        fillCover(group, FullArt.on() && thumb.isShown());
         Drawable d = null;
         for (int i = group.getChildCount() - 1; i >= 0 && d == null; i--) {
             View c = group.getChildAt(i);
@@ -130,6 +131,34 @@ final class ArtBackdrop {
         builtH = H;
         builtSide = FullArt.coverSide(W, H);
         build(cover, W, H);
+    }
+
+    /** The cover images whose scale type is ours for now, with YT's own. */
+    private static final java.util.WeakHashMap<ImageView, ImageView.ScaleType> filled = new java.util.WeakHashMap<>();
+
+    /**
+     * YT shows a video's 16:9 picture for a song it knows little of yet (one opened from a link), the square
+     * cover in its middle: fitted into the square card it left bars all round. It fills the card instead.
+     */
+    private static void fillCover(ViewGroup group, boolean on) {
+        for (int i = 0; i < group.getChildCount(); i++) {
+            if (!(group.getChildAt(i) instanceof ImageView)) continue;
+            ImageView v = (ImageView) group.getChildAt(i);
+            Drawable d = v.getDrawable();
+            ImageView.ScaleType was = filled.get(v);
+            if (on && d != null && wide(d.getIntrinsicWidth(), d.getIntrinsicHeight())) {
+                if (was == null) filled.put(v, v.getScaleType());
+                if (v.getScaleType() != ImageView.ScaleType.CENTER_CROP) v.setScaleType(ImageView.ScaleType.CENTER_CROP);
+            } else if (was != null) {
+                filled.remove(v);
+                if (v.getScaleType() == ImageView.ScaleType.CENTER_CROP) v.setScaleType(was);
+            }
+        }
+    }
+
+    /** A w x h picture far from square, as a video's (16:9 or 4:3). */
+    static boolean wide(int w, int h) {
+        return h > 0 && w > h * 1.2f;
     }
 
     /** A transition (YT crossfades its art) or layer list: the image on top. */

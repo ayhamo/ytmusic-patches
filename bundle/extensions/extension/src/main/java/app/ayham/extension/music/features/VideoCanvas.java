@@ -143,9 +143,9 @@ final class VideoCanvas {
             Log.i(TAG, "canvas video: no storyboard frames: the middle 8 s");
         } else {
             // the still check first: a still upload needs no "most replayed" curve
-            if (ClipJudge.still(b.frames, ClipJudge.bars(b.frames))) {
+            if (ClipJudge.unusable(b.frames)) {
                 noVideo[0] = true;
-                Log.i(TAG, "canvas video: " + video[0] + " is a still picture (" + b.frames.size() + " preview frames)");
+                Log.i(TAG, "canvas video: " + video[0] + (ClipJudge.strip(b.frames) ? " is a strip between black bars" : " is a still picture") + " (" + b.frames.size() + " preview frames)");
                 return null;
             }
             if (gone.getAsBoolean()) return null;
@@ -476,7 +476,7 @@ final class VideoCanvas {
                                 b = board(vp, len);
                                 if (b != null) keptBoards.put(id, b);
                             }
-                            return b != null && b.frames.size() >= MIN_FRAMES && ClipJudge.still(b.frames, ClipJudge.bars(b.frames));
+                            return b != null && b.frames.size() >= MIN_FRAMES && ClipJudge.unusable(b.frames);
                         } catch (Throwable t) {
                             return false;
                         }

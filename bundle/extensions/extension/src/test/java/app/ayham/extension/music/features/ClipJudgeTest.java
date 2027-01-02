@@ -73,4 +73,18 @@ public class ClipJudgeTest {
         assertTrue(ClipJudge.flashing(frames, t, 10_000));
         assertEquals(-1, ClipJudge.end(frames, t, 10_000));
     }
+
+    @Test
+    public void aStripBetweenBarsIsNoLoop() {
+        List<int[]> strip = new ArrayList<>(), wide = new ArrayList<>(), black = new ArrayList<>();
+        for (int i = 0; i < 10; i++) {
+            strip.add(frame(i, 6));
+            wide.add(frame(i, 3));
+            black.add(flat(5));
+        }
+        assertTrue(ClipJudge.strip(strip));
+        assertTrue(ClipJudge.unusable(strip));
+        assertFalse(ClipJudge.unusable(wide));
+        assertFalse(ClipJudge.strip(black));
+    }
 }

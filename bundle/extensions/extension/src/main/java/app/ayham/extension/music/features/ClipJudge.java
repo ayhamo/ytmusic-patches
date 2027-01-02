@@ -47,8 +47,33 @@ final class ClipJudge {
 
     // ---------------------------------------------------------------------------------- bars
 
-    /** Black bars baked into the picture: {left, top, right, bottom} as shares of the frame. */
+    /** Black bars baked into the picture: {left, top, right, bottom} as shares of the frame; a pair over half of it doesn't count. */
     static float[] bars(List<int[]> frames) {
+        int[] b = barCells(frames);
+        if (b[0] + b[2] > W / 2) b[0] = b[2] = 0;
+        if (b[1] + b[3] > H / 2) b[1] = b[3] = 0;
+        return new float[]{b[0] / (float) W, b[1] / (float) H, b[2] / (float) W, b[3] / (float) H};
+    }
+
+    /**
+     * The picture is a strip between two bars of much the same size that take over half the frame (a very
+     * wide film in a 16:9 video): filling the player from it would show a blur, with its bars mostly black.
+     */
+    static boolean strip(List<int[]> frames) {
+        int[] b = barCells(frames);
+        return stripe(b[0], b[2], W) || stripe(b[1], b[3], H);
+    }
+
+    private static boolean stripe(int a, int b, int of) {
+        return a + b > of / 2 && a + b < of && Math.abs(a - b) <= 2;
+    }
+
+    /** No loop is cut from it: a still upload, or a strip between bars. */
+    static boolean unusable(List<int[]> frames) {
+        return strip(frames) || still(frames, bars(frames));
+    }
+
+    private static int[] barCells(List<int[]> frames) {
         List<int[]> lit = new ArrayList<>();
         for (int[] f : frames) {
             for (int v : f)
@@ -57,7 +82,7 @@ final class ClipJudge {
                     break;
                 }
         }
-        if (lit.size() < 3) return new float[4];
+        if (lit.size() < 3) return new int[4];
         double need = lit.size() * BAR_SHARE;
         boolean[] col = new boolean[W], row = new boolean[H];
         for (int x = 0; x < W; x++) {
@@ -83,9 +108,7 @@ final class ClipJudge {
         while (right < W - left && col[W - 1 - right]) right++;
         while (top < H && row[top]) top++;
         while (bottom < H - top && row[H - 1 - bottom]) bottom++;
-        if (left + right > W / 2) left = right = 0;
-        if (top + bottom > H / 2) top = bottom = 0;
-        return new float[]{left / (float) W, top / (float) H, right / (float) W, bottom / (float) H};
+        return new int[]{left, top, right, bottom};
     }
 
     /** The picture inside the bars, in cells: {x0, y0, x1, y1}. */

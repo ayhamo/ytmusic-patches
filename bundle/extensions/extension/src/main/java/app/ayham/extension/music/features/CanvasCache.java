@@ -120,6 +120,19 @@ final class CanvasCache {
         save();
     }
 
+    /** Every song saved with this clip has none from now on. */
+    static synchronized void none(String clipPath) {
+        if (props == null) return;
+        boolean any = false;
+        for (String k : props.stringPropertyNames()) {
+            String v = props.getProperty(k);
+            if (!k.startsWith("song.") || v == null || !v.endsWith("|" + clipPath)) continue;
+            props.setProperty(k, System.currentTimeMillis() + "|");
+            any = true;
+        }
+        if (any) save();
+    }
+
     /** canvas.md §13 rule 10: the saved misses go (a settings change tries the new choice at once). */
     static synchronized int forgetMisses() {
         if (props == null) return 0;

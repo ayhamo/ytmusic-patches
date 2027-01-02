@@ -4,7 +4,7 @@ Patches for YouTube Music that add Automix v2, an Apple Music style player, anim
 
 [![Latest release](https://img.shields.io/github/v/release/ayhamo/ytmusic-patches?label=release)](https://github.com/ayhamo/ytmusic-patches/releases/latest)
 [![License: GPL-3.0](https://img.shields.io/badge/license-GPL--3.0-blue)](LICENSE)
-[![Works with Morphe 2.8.0](https://img.shields.io/badge/Morphe%20patches-2.8.0-4DA9A9)](https://github.com/MorpheApp/morphe-patches)
+[![Works with Morphe 2.9.0](https://img.shields.io/badge/Morphe%20patches-2.9.0-4DA9A9)](https://github.com/MorpheApp/morphe-patches)
 [![YouTube Music 9.35.54](https://img.shields.io/badge/YouTube%20Music-9.35.54-red)](#requirements)
 
 This is an independent project. It is not made or endorsed by Morphe, Google or YouTube.
@@ -33,14 +33,15 @@ The settings are in YouTube Music under **Settings > Morphe > Fork settings**.
 | | |
 |---|---|
 | YouTube Music | 9.35.54 |
-| Morphe patches | 2.8.0 |
+| Morphe patches | 2.9.0 |
+| Morphe Manager | 2.14.0 or newer |
 | Morphe MicroG | 8.0.0 or newer |
 | Android | 8.0 or newer |
 | Phone | 64-bit ARM (arm64-v8a) for Automix v2 |
 
 Other versions are untested. Since 2.8.0, the version number of a release follows the Morphe patches it is made for. Our own small fixes add a fourth number: 2.8.0.1 is the first fix for Morphe patches 2.8.0.
 
-With Morphe 2.8.0, YouTube Music streams with tokens from Morphe's own server. That is part of Morphe's official patches, and this project doesn't change it. To turn it off, set **Morphe MicroG stream spoofing** to **Disabled** in Morphe's settings, then turn on **Spoof video streams**.
+Since Morphe 2.8.0, YouTube Music has streamed with tokens from Morphe's own server. That is part of Morphe's official patches, and this project doesn't change it. To turn it off, set **Morphe MicroG stream spoofing** to **Disabled** in Morphe's settings, then turn on **Spoof video streams**.
 
 ## Features
 

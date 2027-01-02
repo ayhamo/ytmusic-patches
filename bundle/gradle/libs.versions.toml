@@ -1,7 +1,5 @@
 [versions]
-morphe-patcher = "2.9.0"
-#noinspection GradleDependency
-smali = "a68ae1212f"
+morphe-patcher = "2.10.0"
 
 [libraries]
 # Gradle plugins adds the dependency during build, this declaration is here only for dependabot to provide updates.

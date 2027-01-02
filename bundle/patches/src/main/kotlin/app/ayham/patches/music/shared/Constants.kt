@@ -18,7 +18,7 @@ object Constants {
             "a2a1ad7ba7f41dfca4514e2afeb90691719af6d0fdbed4b09bbf0ed897701ceb",
         ),
         targets = listOf(
-            // The newest stable target of the Morphe bundle we patch next to.
+            // A stable target of the Morphe bundle we patch next to (2.9.0 also takes 9.40.51, untested here).
             AppTarget(version = "9.35.54", minSdk = 26),
         ),
     )

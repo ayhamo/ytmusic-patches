@@ -177,6 +177,8 @@ final class CanvasSongMenu {
     private static void save(Now n, String what) {
         CanvasChoices.put(n.vid, n.ch);
         Log.i(TAG, "canvas choice: " + n.vid + " " + what);
+        // the listener's choice: a search it needs goes out also while the automatic ones wait
+        VideoCanvas.searchPause.chose(n.vid);
         AnimatedCover.relook();
     }
 

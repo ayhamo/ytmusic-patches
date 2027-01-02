@@ -360,6 +360,7 @@ final class VideoCanvas {
         }
     }
 
+    static final SearchPause searchPause = new SearchPause(android.os.SystemClock::elapsedRealtime);
     private static final String MUSIC_SEARCH = "https://music.youtube.com/youtubei/v1/search?prettyPrint=false";
     private static final String VIDEOS = "EgWKAQIQAWoMEA4QChADEAQQCRAF";
     /** Never the song's video, whoever posted it. */
@@ -435,7 +436,11 @@ final class VideoCanvas {
                 try {
                     JSONObject body = new JSONObject().put("query", qs[searches.size()]).put("params", VIDEOS).put("context", new JSONObject().put("client",
                             new JSONObject().put("clientName", "WEB_REMIX").put("clientVersion", "1.20251101.01.00").put("hl", "en").put("gl", "US")));
-                    results(post(MUSIC_SEARCH, body, "Mozilla/5.0", "https://music.youtube.com"), found);
+                    // after a refusal the searches wait: the second one isn't sent either
+                    results(searchPause.search(songId, () -> post(MUSIC_SEARCH, body, "Mozilla/5.0", "https://music.youtube.com")), found);
+                } catch (SearchPause.Waiting t) {
+                    if (unanswered[0] == null) unanswered[0] = t; // (a refusal just before says more)
+                    Log.i(TAG, "canvas video: not searched: " + t.getMessage());
                 } catch (Throwable t) {
                     unanswered[0] = t;
                     Log.w(TAG, "canvas video: search failed: " + t);
@@ -546,7 +551,8 @@ final class VideoCanvas {
         if (title == null || title.trim().isEmpty()) return found;
         JSONObject body = new JSONObject().put("query", title + (artists.length > 0 ? " " + artists[0] : "")).put("params", VIDEOS).put("context", new JSONObject().put("client",
                 new JSONObject().put("clientName", "WEB_REMIX").put("clientVersion", "1.20251101.01.00").put("hl", "en").put("gl", "US")));
-        results(post(MUSIC_SEARCH, body, "Mozilla/5.0", "https://music.youtube.com"), found);
+        // the listener asked for it: sent also while the automatic ones wait
+        results(searchPause.asked(() -> post(MUSIC_SEARCH, body, "Mozilla/5.0", "https://music.youtube.com")), found);
         return found;
     }
 
@@ -1279,7 +1285,7 @@ final class VideoCanvas {
             }
             int code = c.getResponseCode();
             // the error body is not read (it may be null): the code is the answer
-            if (code >= 400) throw new Exception("HTTP " + code);
+            if (code >= 400) throw new SearchPause.HttpError(code);
             byte[] b = read(c.getInputStream());
             return new JSONObject(new String(b, StandardCharsets.UTF_8));
         } finally {

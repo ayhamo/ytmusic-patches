@@ -72,12 +72,34 @@ final class OfflineExtras {
                 if (ch.lossless) app.ayham.extension.music.addons.AddonDownloads.enqueue(c, videoId, title, artist,
                         type.contains("OMV") || type.contains("UGC"), ch.tier);
                 if (ch.art) Log.i(TAG, "offline extras " + videoId + ": art clip " + clip(c, videoId, title, artist, length * 1000L));
-                if (ch.canvas) Log.i(TAG, "offline extras " + videoId + ": canvas " + canvas(c, videoId, title, artist, length * 1000L));
+                if (ch.canvas) canvas(c, videoId, title, artist, length * 1000L, CANVAS_AGAIN);
             } catch (Throwable t) {
                 done.remove(videoId); // asked again on the next save
                 Log.w(TAG, "offline extras failed for " + videoId, t);
             }
         });
+    }
+
+    /** How often a song's canvas waits for the video searches' pause to end (up to 16 minutes each time). */
+    private static final int CANVAS_AGAIN = 6;
+
+    /** The song's canvas; when YouTube refuses video searches just now, again once their pause is over. */
+    private static void canvas(Context c, String videoId, String title, String artist, long songMs, int again) throws Exception {
+        String made = canvas(c, videoId, title, artist, songMs, again > 0);
+        if (made != null) {
+            Log.i(TAG, "offline extras " + videoId + ": canvas " + made);
+            return;
+        }
+        long waitMs = VideoCanvas.searchPause.leftMs() + 1000;
+        Log.i(TAG, "offline extras " + videoId + ": canvas again in " + waitMs / 1000 + " s (YouTube refused a search)");
+        new android.os.Handler(android.os.Looper.getMainLooper()).postDelayed(() -> worker.execute(() -> {
+            if (!done.contains(videoId)) return; // its download was removed meanwhile
+            try {
+                canvas(c, videoId, title, artist, songMs, again - 1);
+            } catch (Throwable t) {
+                Log.w(TAG, "offline extras " + videoId + ": canvas failed: " + t);
+            }
+        }), waitMs);
     }
 
     /** At start: lossless downloads chosen before the app closed, whose songs' details were still to be looked up. */
@@ -134,8 +156,9 @@ final class OfflineExtras {
     /**
      * The song's canvas, kept in files/ayham-offline/spotify (no cap) and saved against the video id: the
      * music video's loop or Spotify's, the first that has one in the listener's order and switches, as online.
+     * Null (only with [mayWait]): the video's turn came while YouTube refuses searches.
      */
-    private static String canvas(Context c, String videoId, String title, String artist, long songMs) throws Exception {
+    private static String canvas(Context c, String videoId, String title, String artist, long songMs, boolean mayWait) throws Exception {
         CanvasCache.init(c.getFilesDir());
         Properties p = Features.props();
         CanvasChoices.Song ch = CanvasChoices.get(videoId);
@@ -151,6 +174,7 @@ final class OfflineExtras {
             } catch (Exception e) {
                 last = e; // the other source is still tried
                 Log.w(TAG, "offline extras " + videoId + ": " + src + " canvas failed: " + e.getMessage());
+                if (video && mayWait && VideoCanvas.searchPause.leftMs() > 0) return null;
             }
             if (f == null) continue;
             CanvasCache.put(video ? CanvasCache.videoIdKey(videoId) : CanvasCache.spotifyIdKey(videoId), f.getAbsolutePath());

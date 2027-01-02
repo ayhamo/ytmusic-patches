@@ -24,6 +24,8 @@ final class PlaylistSongs {
     private static final String AUTH = "app.morphe.extension.shared.innertube.utils.AuthUtils";
     /** 10,000 songs at 100 a page. */
     static final int MAX_PAGES = 100;
+    /** A later page that fails is asked again after these waits; then the songs read so far are all there is. */
+    private static final long[] AGAIN_MS = {1000, 3000};
 
     private PlaylistSongs() {
     }
@@ -118,18 +120,21 @@ final class PlaylistSongs {
      * The songs of [playlistId] in its order, each once (their titles and artists into [names]); null
      * when its pages can't be read. On a worker thread. The greyed out songs (not playable here) go
      * into [notPlayable] when given, and the row at [dropRow] (the player's playlist index: greyed out
-     * rows count) is left out, -1: none.
+     * rows count) is left out, -1: none. [partOf][0]: 0, or how
+     * many songs were read when a later page stayed unread.
      */
-    static List<String> fetch(String playlistId, Map<String, String[]> names, java.util.Set<String> notPlayable, int dropRow) {
+    static List<String> fetch(String playlistId, Map<String, String[]> names, java.util.Set<String> notPlayable, int dropRow, int[] partOf) {
+        partOf[0] = 0;
         if (!listed(playlistId)) return null;
         Map<String, String> auth = authHeaders();
         boolean signedIn = signedIn(auth);
         // signed in: the app's own client and sign-in (a private playlist too); else the web player's, public only
         java.util.Set<String> grey = new java.util.HashSet<>();
-        List<String> ids = signedIn ? pages(playlistId, true, auth, names, grey, dropRow) : null;
+        List<String> ids = signedIn ? pages(playlistId, true, auth, names, grey, dropRow, partOf) : null;
         if (ids == null || ids.isEmpty()) {
             grey.clear();
-            ids = pages(playlistId, false, null, names, grey, dropRow);
+            partOf[0] = 0;
+            ids = pages(playlistId, false, null, names, grey, dropRow, partOf);
         }
         if (notPlayable != null) notPlayable.addAll(grey);
         return ids == null || ids.isEmpty() ? null : ids; // an empty read (a queue id YT ties to no page): none
@@ -159,15 +164,56 @@ final class PlaylistSongs {
         }
     }
 
+    /** What the overview adds when only [songs] songs of the playlist could be read; 0 (all read): nothing. */
+    static String partText(int songs) {
+        return songs == 0 ? "" : " Only part of the playlist could be read (" + songs + " song" + (songs == 1 ? "" : "s") + ").";
+    }
+
+    /** A page's answer by its token (null: the first page), and the wait before one is asked again. */
+    interface Source {
+        String page(String token) throws Exception;
+
+        void sleep(long ms) throws InterruptedException;
+    }
+
     private static List<String> pages(String playlistId, boolean app, Map<String, String> auth, Map<String, String[]> names,
-                                      java.util.Set<String> grey, int dropRow) {
+                                      java.util.Set<String> grey, int dropRow, int[] partOf) {
+        return pages(new Source() {
+            @Override
+            public String page(String token) throws Exception {
+                return post(app, auth, browseId(playlistId), token);
+            }
+
+            @Override
+            public void sleep(long ms) throws InterruptedException {
+                Thread.sleep(ms);
+            }
+        }, playlistId, app, names, grey, dropRow, partOf);
+    }
+
+    /** The page of [token]; a later one that fails is asked twice more. */
+    private static Page read(Source from, String token) throws Exception {
+        for (int i = 0; ; i++) {
+            try {
+                return parse(Json.parse(from.page(token)));
+            } catch (Exception e) {
+                // (the first page isn't asked again: the guest read or the queue takes over)
+                if (token == null || i == AGAIN_MS.length) throw e;
+                Log.i(TAG, "playlist: a later page failed (" + e.getClass().getSimpleName() + "), asked again in " + AGAIN_MS[i] + " ms");
+                from.sleep(AGAIN_MS[i]);
+            }
+        }
+    }
+
+    static List<String> pages(Source from, String playlistId, boolean app, Map<String, String[]> names,
+                              java.util.Set<String> grey, int dropRow, int[] partOf) {
         LinkedHashSet<String> out = new LinkedHashSet<>();
         String token = null;
         int greyed = 0;
         int[] row = {0};
         try {
             for (int i = 0; i < MAX_PAGES; i++) {
-                Page p = parse(Json.parse(post(app, auth, browseId(playlistId), token)));
+                Page p = read(from, token);
                 take(p, row, dropRow, out, grey);
                 names.putAll(p.names);
                 greyed += p.greyed;
@@ -176,7 +222,9 @@ final class PlaylistSongs {
             }
         } catch (Throwable t) {
             // (the class only: a network error's message can carry hosts or parts of the answer)
-            Log.w(TAG, "playlist " + (app ? "(app client)" : "(web client)") + " not read: " + t.getClass().getSimpleName());
+            Log.w(TAG, "playlist " + (app ? "(app client)" : "(web client)") + (token == null ? " not read: " : " read only in part (" + out.size() + " songs): ") + t.getClass().getSimpleName());
+            // (the row left out was read too)
+            if (token != null) partOf[0] = out.size() + (dropRow >= 0 && dropRow < row[0] ? 1 : 0);
             return out.isEmpty() ? null : new ArrayList<>(out);
         }
         Log.i(TAG, "playlist " + playlistId.substring(0, Math.min(4, playlistId.length())) + "… read " + (app ? "with the app's sign-in" : "as a guest") + ": " + out.size() + " songs" + (greyed > 0 ? ", " + greyed + " not playable here" : ""));

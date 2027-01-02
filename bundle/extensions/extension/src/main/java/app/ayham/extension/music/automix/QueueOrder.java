@@ -359,13 +359,14 @@ public final class QueueOrder {
                 listedNames.clear();
                 for (int i = 0; i < q.ids.size(); i++) listedNames.put(q.ids.get(i), new String[]{q.titles.get(i), q.artists.get(i)});
                 // (the entry dropped by its row: greyed out rows, left out of the pool, count in the player's index)
-                List<String> pages = PlaylistSongs.fetch(list, listedNames, null, listIndex[0]);
+                int[] partOf = {0};
+                List<String> pages = PlaylistSongs.fetch(list, listedNames, null, listIndex[0], partOf);
                 if (pages == null && origin != null && !origin.equals(list) && originIds.contains(q.current)) {
                     // Best Mix's own queue plays (YT gives it a queue id, QPoL..., with no pages): the playlist its songs came from
                     // (the playing song's entry left out by its id, as a Run does)
                     Log.i(TAG, "Best Mix: the queue it wrote plays: the playlist it came from again");
                     list = origin;
-                    pages = PlaylistSongs.fetch(origin, listedNames, null, -1);
+                    pages = PlaylistSongs.fetch(origin, listedNames, null, -1, partOf);
                 }
                 if (pages != null) {
                     origin = list;
@@ -383,6 +384,7 @@ public final class QueueOrder {
                 }
                 if (pages == null) Log.i(TAG, "Best Mix: " + (PlaylistSongs.listed(list) ? "the playlist's pages not read" : "no playlist with an end") + ": the queue alone");
                 BestMix.Run r = new BestMix.Run(all, q.current);
+                if (pages != null) r.partOf = partOf[0];
                 if (r.pool.size() < 3) {
                     finish.accept("Not sorted: not enough songs in the queue.");
                     return;
@@ -417,7 +419,7 @@ public final class QueueOrder {
                     Automix.askNext(ids.get(0));
                     BestMix.Result res = said[0];
                     String text = res.refused != null ? "Best Mix: " + ids.size() + " songs queued at random (" + res.refused + ")" : BestMix.said(res);
-                    finish.accept(text + ". It keeps going: " + r.queued() + " of " + r.total + " songs queued.");
+                    finish.accept(text + ". It keeps going: " + r.queued() + " of " + r.total + " songs queued." + PlaylistSongs.partText(r.partOf));
                     main.postDelayed(() -> check(gen), CHECK_MS);
                 }));
             } catch (Throwable t) {
@@ -485,7 +487,7 @@ public final class QueueOrder {
                 if (!BestMix.Run.due(left)) return;
                 if (r.pool.isEmpty()) {
                     again = false;
-                    end("every song of the playlist has been queued");
+                    end(r.partOf > 0 ? "every song that could be read has been queued, only part of the playlist" : "every song of the playlist has been queued");
                     return;
                 }
                 String last = q.current;
@@ -544,7 +546,7 @@ public final class QueueOrder {
                     // not read again: none of it back to the pool, a song that did land would be queued twice (rule 9.1)
                     r.unread(ids);
                     Log.i(TAG, "Best Mix: block appended, " + n[0] + " of " + ids.size() + " sent, the queue not read again: counted as written, pool " + r.pool.size());
-                    say(r.said() + ".");
+                    say(r.said() + "." + PlaylistSongs.partText(r.partOf));
                     return;
                 }
                 boolean ok = r.landed(ids, after.ids);
@@ -554,7 +556,7 @@ public final class QueueOrder {
                     end("the next block could not be added");
                     return;
                 }
-                if (ok) say(r.said() + ".");
+                if (ok) say(r.said() + "." + PlaylistSongs.partText(r.partOf));
                 Automix.refreshQueueNow();
             } catch (Throwable t) {
                 Log.w(TAG, "Best Mix: the next block failed: " + t.getClass().getSimpleName());

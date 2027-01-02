@@ -64,6 +64,8 @@ public final class AnalyseQueue {
         String note = "";
         /** Why it stopped on its own ("Automix v2 is off"), or null. */
         String why;
+        /** The playlist's songs when only a part of it could be read, else 0. */
+        int partOf;
     }
 
     private static volatile State state;
@@ -117,7 +119,7 @@ public final class AnalyseQueue {
         if (s.tooLong > 0) parts.add(s.tooLong + " too long");
         String head = s.running ? (s.stop ? "Stopping" : "Analysing the queue") : s.stopped ? "Analysis stopped" : "Queue analysed";
         String tail = s.running && !s.note.isEmpty() ? " (" + s.note + ")" : !s.running && s.why != null ? " (" + s.why + ")" : "";
-        return head + ": " + String.join(", ", parts) + tail + ".";
+        return head + ": " + String.join(", ", parts) + tail + "." + PlaylistSongs.partText(s.partOf);
     }
 
     /**
@@ -255,7 +257,9 @@ public final class AnalyseQueue {
                 // rule 1: the playlist's own pages give the rest; greyed out there: not playable here
                 Map<String, String[]> listed = new HashMap<>(names);
                 Set<String> notPlayable = new HashSet<>();
-                List<String> pages = PlaylistSongs.fetch(list, listed, notPlayable, -1);
+                int[] partOf = {0};
+                List<String> pages = PlaylistSongs.fetch(list, listed, notPlayable, -1, partOf);
+                if (pages != null) fresh.partOf = partOf[0];
                 List<String> ids = songs(queue.get(0), queue.subList(1, queue.size()), pages, notPlayable);
                 fresh.total = ids.size();
                 Log.i(TAG, "Analyse the queue: " + ids.size() + " songs (" + (queue.size() - 1) + " after the playing one in the queue, "

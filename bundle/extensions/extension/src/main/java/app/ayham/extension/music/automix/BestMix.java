@@ -673,6 +673,8 @@ public final class BestMix {
         public final java.util.Set<String> written = new java.util.LinkedHashSet<>();
         public final int total;
         public int block, misses;
+        /** How many songs were read when only a part of the playlist could be, else 0. */
+        public int partOf;
         /** Just written: the first check takes out everything YouTube Music has after it (rule 9.3). */
         public boolean fresh = true;
         /** The playlist's songs (rule 9.5: what YouTube Music loads again of it is not the listener's). */

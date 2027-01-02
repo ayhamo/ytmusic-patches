@@ -189,7 +189,16 @@ public final class AddonPrep {
         }
     }
 
-    /** A song passed over for the stream limit is tried again after this. */
+    /** No addon had the song, and one of them couldn't be reached (§5): tried again soon, not a "no". */
+    static final class Down extends IOException {
+        Down() {
+            super("an addon couldn't be reached");
+        }
+    }
+
+    /** YouTube's explicit mark is waited for this long (usually there already: asked with the song's start). */
+    private static final long EXPLICIT_WAIT_MS = 1500;
+    /** A song passed over for the stream limit, or for an addon that was down, is tried again after this. */
     private static final long LIMIT_RETRY_MS = 60_000;
 
     /** On the prep worker: its song is no longer wanted. Downloads (another thread) never are. */
@@ -603,7 +612,7 @@ public final class AddonPrep {
                 // skipped past: the playing song goes first; this one is asked again if it comes back
                 why = t.getMessage();
                 dropped = true;
-            } catch (Limited t) {
+            } catch (Limited | Down t) {
                 why = t.getMessage() + ": tried again in " + LIMIT_RETRY_MS / 1000 + " s";
                 limited = true;
             } catch (Throwable t) {
@@ -935,6 +944,7 @@ public final class AddonPrep {
         t.artist = artist;
         t.durationSec = searchSec;
         t.isVideo = isVideo;
+        t.isExplicit = app.ayham.extension.music.features.MusicVideoType.explicit(id, EXPLICIT_WAIT_MS);
         AddonClient.Options opt = new AddonClient.Options();
         opt.slackSec = AddonSettings.slackSec();
         if (dl != null) {
@@ -1031,11 +1041,12 @@ public final class AddonPrep {
                 Log.i(TAG, "  passed over: " + x.addon + " " + x.row + ": " + x.why);
                 if (x.why == null) continue;
                 if (busy(x.why)) limit = true;
-                if (x.why.startsWith("network: ") || x.why.equals("timed out") || x.why.startsWith("server error") || x.why.startsWith("resting after")) down = true;
+                if (down(x.why)) down = true;
             }
             if (limit) throw new Limited();
             if (down && dl != null && dl.again)
                 throw new IOException("an addon couldn't be reached" + (dropped[0] == null ? "" : ": " + Protocol.scrub(String.valueOf(dropped[0]))));
+            if (down && dl == null && !stale()) throw new Down();
             return null;
         }
         // its deck PCM is written by the worker once the song is ready, a downloaded song's too when
@@ -1046,6 +1057,11 @@ public final class AddonPrep {
     /** An addon passed over for its limit (protocol.md §4a: its streams', or a 429's wait): not a "no", asked again in a minute. */
     static boolean busy(String why) {
         return why.startsWith("stream limit") || why.startsWith("rate limited");
+    }
+
+    /** An addon that was down for now: a lost connection, a timeout, a server error, or its rest after them. */
+    static boolean down(String why) {
+        return why.startsWith(AddonClient.NETWORK) || why.equals("timed out") || why.startsWith("server error") || why.startsWith("resting after");
     }
 
     /** The connection's failure, not the file's. */
@@ -1228,32 +1244,9 @@ public final class AddonPrep {
     }
 
     private static Prepared streamWindow(String id, AddonClient.Opened o, Protocol.Stream s, StreamCache.Entry e, YtDecode yt, double from) throws Exception {
-        final OffsetFit.Side side = new OffsetFit.Side();
-        final AudioDecode.ToFit fit = new AudioDecode.ToFit(side);
         final AudioDecode.Range range = new AudioDecode.Range();
         final int[] fmt = new int[2];
-        final boolean[] padded = new boolean[1];
-        AudioDecode.decode(new StreamCache.Source(e), from, from + WINDOW_SEC, new AudioDecode.Sink() {
-            @Override
-            public void format(int rate, int channels) {
-                fmt[0] = rate;
-                fmt[1] = channels;
-                fit.format(rate);
-            }
-
-            @Override
-            public void block(float[][] planar, int frames) throws IOException {
-                if (stale()) throw new Stale();
-                if (!padded[0]) {
-                    // the file before the window is not read: silence there, so the window keeps its time
-                    padded[0] = true;
-                    long n = Math.round(Math.max(0, range.firstSec) * OffsetFit.FIT_RATE);
-                    side.silence(n);
-                }
-                fit.add(planar, frames);
-            }
-        }, range);
-        fit.finish();
+        final OffsetFit.Side side = windowOf(e, from, range, fmt, AddonPrep::stale);
         fitting(id);
         // YouTube's copy only where the window can land (offset-map.md, Window check: the template
         // [p + 1, p + 11) over +-15 s): its whole decode took 16-21 s on the phone, this slice ~2 s
@@ -1261,7 +1254,7 @@ public final class AddonPrep {
         OffsetFit.Side ytSide;
         long ty = SystemClock.elapsedRealtime();
         try {
-            ytSide = sliceOf(yt.yt, ytFrom, ytUntil);
+            ytSide = sliceOf(yt.yt, ytFrom, ytUntil, AddonPrep::stale);
         } catch (Stale x) {
             throw x;
         } catch (Throwable t) {
@@ -1297,6 +1290,13 @@ public final class AddonPrep {
         p.offsetSec = r.offsetSec;
         p.score = r.score;
         p.addonDurationSec = Double.isNaN(range.durationSec) ? p.ytDurationSec + r.offsetSec : range.durationSec;
+        // (an MP3's length may be a guess from its first frame: nothing there says nothing)
+        String cut = "audio/mpeg".equals(range.mime) ? null : cutBefore(e, p.addonDurationSec, from + WINDOW_SEC);
+        if (cut != null) {
+            p.score = -1;
+            p.codec = cut;
+            return p;
+        }
         // level: YouTube's copy as it is heard, measured on the window against the same seconds of it.
         // Not YouTube's loudnessDb: YT Music's player plays its copy at volume 1, unnormalised (the
         // S21 FE, 2026-11-21: Esse Nao E Meu Fim stepped down 7.3 dB, its loudnessDb 7.49, as the
@@ -1314,6 +1314,16 @@ public final class AddonPrep {
         final double offset = r.offsetSec, step = -gain;
         Thread envThread = new Thread(() -> {
             try {
+                Process.setThreadPriority(Process.THREAD_PRIORITY_BACKGROUND);
+                // (an MP3's seek only lands near the time it says)
+                if (endCheck(ready, e, yt, from, "audio/mpeg".equals(range.mime))) {
+                    refusedRow(id, o);
+                    otherEdits.add(ready);
+                }
+            } catch (Throwable t) {
+                Log.i(TAG, id + ": not checked near its end (" + Protocol.scrub(String.valueOf(t)) + ")");
+            }
+            try {
                 yt.done();
                 ready.env = envFromYt(yt.side.rms(), offset, ready.addonDurationSec, step);
             } catch (Throwable t) {
@@ -1329,13 +1339,164 @@ public final class AddonPrep {
         return p;
     }
 
+    /** The second window starts this far before YouTube's end: past most of the song, before its fade-out. */
+    private static final double SECOND_CHECK_SEC = 40;
+    /** The file's place against YouTube there may differ by this from the first window's. */
+    static final double SAME_EDIT_SEC = OffsetFit.CHECK_AGREE_SEC;
+
+    /**
+     * One window fits another edit of the song too: the same intro, then a part more or less, so from there
+     * on the file is seconds off YouTube's, and each hand-back to YouTube (a stall, a seek, a mix) plays a
+     * part twice or skips one. So a window near the end is fitted as well, after the copy is ready: one that
+     * lands elsewhere leaves the song to YouTube, in step underneath, and the row isn't taken again.
+     * True when it is another edit.
+     */
+    private static boolean endCheck(Prepared p, StreamCache.Entry e, YtDecode yt, double firstAt, boolean mp3) throws IOException {
+        double at = p.ytDurationSec - SECOND_CHECK_SEC;
+        if (mp3 || at < firstAt + WINDOW_SEC) return false;
+        // it is kept a moment after this thread starts
+        for (int i = 0; i < 100 && get(p.id) != p; i++) SystemClock.sleep(50);
+        Context c = ctx;
+        StreamCache.Entry mine = c == null || get(p.id) != p ? null : StreamCache.open(c, e.key);
+        if (mine == null) return false;
+        try {
+            return endCheckOn(p, mine, yt, at);
+        } finally {
+            StreamCache.release(mine);
+        }
+    }
+
+    private static boolean endCheckOn(Prepared p, StreamCache.Entry e, YtDecode yt, double at) throws IOException {
+        // a mix has the CPU: waited out, as the worker does
+        java.util.function.BooleanSupplier gone = () -> {
+            while (held && get(p.id) == p) SystemClock.sleep(50);
+            return get(p.id) != p;
+        };
+        AudioDecode.Range range = new AudioDecode.Range();
+        OffsetFit.Side side = windowOf(e, at, range, new int[2], gone);
+        OffsetFit.Side ytSide = sliceOf(yt.yt, at - OffsetFit.COARSE_LAG_SEC - 1, at + WINDOW_SEC + OffsetFit.COARSE_LAG_SEC + 1, gone);
+        double win = Math.max(0, range.firstSec);
+        OffsetFit.Result r = endFit(ytSide, side, win, side.durationSec() - win, p.offsetSec);
+        boolean other = otherEdit(p.offsetSec, r);
+        Log.i(TAG, String.format(Locale.US, "%s: near its end (%.1f s) fitted: %s, %s", p.id, win, r,
+                r.none != null ? "says nothing" : other ? "another edit than YouTube's" : "the same place"));
+        return other && !gone.getAsBoolean();
+    }
+
+    /**
+     * The window near the end: where the first one put the file when it fits there too, for a song that
+     * repeats itself fits a bar or a phrase away as well. Only otherwise anywhere within ±15 s, and only a
+     * place that fits clearly better counts.
+     */
+    static OffsetFit.Result endFit(OffsetFit.Side yt, OffsetFit.Side ad, double win, double len, double offsetSec) {
+        OffsetFit.Result here = OffsetFit.window(yt, ad, win, len, offsetSec, OffsetFit.CHECK_LAG_SEC);
+        if (here.none == null) return here;
+        OffsetFit.Result r = OffsetFit.window(yt, ad, win, len);
+        Double was = here.fineScore != null ? here.fineScore : here.score;
+        if (r.none != null || was == null || r.score - was >= CLEARLY) return r;
+        here.none = "two places fit";
+        return here;
+    }
+
+    private static final double CLEARLY = 0.15;
+
+    /** Copies found to be another edit, for the players' tick (AddonDirect) to let go of. */
+    private static final java.util.Queue<Prepared> otherEdits = new java.util.concurrent.ConcurrentLinkedQueue<>();
+
+    public static Prepared nextOtherEdit() {
+        return otherEdits.poll();
+    }
+
+    /** No player is on this other edit any more: gone, and the song asked again at once without its row. */
+    public static synchronized void letGo(Prepared p) {
+        if (ready.get(p.id) != p) return;
+        ready.remove(p.id);
+        deleteFiles(p);
+        if (p.stream != null) StreamCache.discard(ctx, p.stream);
+        Log.w(TAG, "dropped " + p.id + ": another edit than YouTube's; searched again without it");
+    }
+
+    /** The window near the end fitted, and elsewhere than the first one. */
+    static boolean otherEdit(double offsetSec, OffsetFit.Result end) {
+        return end.none == null && Math.abs(end.offsetSec - offsetSec) > SAME_EDIT_SEC;
+    }
+
+    /** A 12 s window of the streamed file, decoded into a fit side; the file before it is silence there, so it keeps its time. */
+    private static OffsetFit.Side windowOf(StreamCache.Entry e, double from, AudioDecode.Range range, int[] fmt, java.util.function.BooleanSupplier gone) throws IOException {
+        final OffsetFit.Side side = new OffsetFit.Side();
+        final AudioDecode.ToFit fit = new AudioDecode.ToFit(side);
+        final boolean[] padded = new boolean[1];
+        AudioDecode.decode(new StreamCache.Source(e), from, from + WINDOW_SEC, new AudioDecode.Sink() {
+            @Override
+            public void format(int rate, int channels) {
+                fmt[0] = rate;
+                fmt[1] = channels;
+                fit.format(rate);
+            }
+
+            @Override
+            public void block(float[][] planar, int frames) throws IOException {
+                if (gone.getAsBoolean()) throw new Stale();
+                if (!padded[0]) {
+                    padded[0] = true;
+                    side.silence(Math.round(Math.max(0, range.firstSec) * OffsetFit.FIT_RATE));
+                }
+                fit.add(planar, frames);
+            }
+        }, range);
+        fit.finish();
+        return side;
+    }
+
+    /** How far before the file's stated end a second of it must decode. */
+    private static final double END_CHECK_SEC = 15;
+
+    /**
+     * A file cut short keeps the whole song's length in its header, and its size can still pass the probe
+     * (200 kbps is the lowest lossless rate): it would play and then stop early. So a second of it near its
+     * end is decoded too: null when there is sound data, or why not. A lost connection is thrown, not a no.
+     */
+    private static String cutBefore(StreamCache.Entry e, double durationSec, double readSec) throws IOException {
+        double at = durationSec - END_CHECK_SEC;
+        if (at <= readSec) return null;
+        final long[] frames = new long[1];
+        final int[] rate = new int[1];
+        AudioDecode.Range range = new AudioDecode.Range();
+        StreamCache.Source src = new StreamCache.Source(e);
+        try {
+            AudioDecode.decode(src, at, at + 1, new AudioDecode.Sink() {
+                @Override
+                public void format(int r, int channels) {
+                    rate[0] = r;
+                }
+
+                @Override
+                public void block(float[][] planar, int n) throws IOException {
+                    if (stale()) throw new Stale();
+                    frames[0] += n;
+                }
+            }, range);
+        } catch (IOException x) {
+            if (!"nothing decoded".equals(x.getMessage())) throw x;
+        }
+        String cut = endRefusal(range.firstSec, frames[0], rate[0], at);
+        if (cut != null && src.failed != null) throw src.failed;
+        return cut;
+    }
+
+    /** The second near the end: nothing came, or the seek landed far before it (the last data there is). */
+    static String endRefusal(double firstSec, long frames, int rate, double at) {
+        double until = rate > 0 && !Double.isNaN(firstSec) ? firstSec + frames / (double) rate : 0;
+        return until < at ? "cut: no sound " + Math.round(END_CHECK_SEC) + " s before its stated end" : null;
+    }
+
     private static double ytLoudnessDb(String id) {
         Context c = ctx;
         return c == null ? Double.NaN : app.ayham.extension.music.features.AudioStream.loudnessDb(c, id);
     }
 
     /** YouTube's copy decoded from fromSec to untilSec into a fit side, silence before it (its time kept). */
-    private static OffsetFit.Side sliceOf(File yt, double fromSec, double untilSec) throws IOException {
+    private static OffsetFit.Side sliceOf(File yt, double fromSec, double untilSec, java.util.function.BooleanSupplier gone) throws IOException {
         final OffsetFit.Side side = new OffsetFit.Side();
         final AudioDecode.ToFit fit = new AudioDecode.ToFit(side);
         final AudioDecode.Range range = new AudioDecode.Range();
@@ -1348,7 +1509,7 @@ public final class AddonPrep {
 
             @Override
             public void block(float[][] planar, int frames) throws IOException {
-                if (stale()) throw new Stale();
+                if (gone.getAsBoolean()) throw new Stale();
                 if (!padded[0]) {
                     padded[0] = true;
                     long n = Math.round(Math.max(0, range.firstSec) * OffsetFit.FIT_RATE);

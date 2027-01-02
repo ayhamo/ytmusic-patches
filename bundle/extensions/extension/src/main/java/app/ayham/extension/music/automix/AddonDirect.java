@@ -355,6 +355,14 @@ public final class AddonDirect {
         }
         atmosWas = atmosNow;
 
+        // a copy whose end showed another edit than YouTube's: YT's audio (in step underneath) from here on
+        // (after a mix: one counts on the player it has in step)
+        for (AddonPrep.Prepared p; !Automix.mixing() && (p = AddonPrep.nextOtherEdit()) != null; ) {
+            for (Shadow s : list()) if (!s.done && s.p == p) s.end("another edit than YouTube's", false);
+            if (armed != null && armed.p == p) disarm();
+            AddonPrep.letGo(p);
+        }
+
         Object host = PlayerTap.current();
         AddonPrep.Prepared onHost = null;
         if (host != null) {
@@ -805,7 +813,8 @@ public final class AddonDirect {
             } else if (now - lastYtAt > 300 || pausedByYt) {
                 moving = false;
             }
-            if (hs == 4) moving = false;
+            // (buffering: known here up to 0.3 s before its clock shows it, and ours must not run on alone)
+            if (hs == 4 || hs == 2 && !fresh) moving = false;
             int st = (int) state.invoke(pl);
             if (st == 1) {
                 end("the addon player failed", true);
@@ -827,6 +836,11 @@ public final class AddonDirect {
                     end("the file ended " + left + " ms early", true);
                 }
                 return;
+            }
+            if (moving && !playing && mode == Mode.ON && heard()) {
+                // ours ran past YT's stop: it waits for YT there, or the hand-over to set it right plays that bit twice
+                double past = (long) pos.invoke(pl) - target(yt) - (now - lastYtAt);
+                if (past > DRIFT_MS && past < GROSS_MS) return;
             }
             play(moving && target(yt) >= 0);
             if (!moving) {
@@ -1102,7 +1116,7 @@ public final class AddonDirect {
     // ---- debug (spike prop directTest=1) ----
 
     /**
-     * adb shell am broadcast -p PKG -a app.ayham.ADDON_TEST [--ef speed 1.05] [--el seekMs 60000 | --el leftMs 45000]
+     * adb shell am broadcast -p PKG -a app.ayham.ADDON_TEST [--ef speed 1.05] [--el seekMs 60000 | --el leftMs 45000] [--el stallMs 1500]
      * [--es fail release|truncate] [--es upgrade VIDEO_ID] [--es playNext ID,ID,...] [--ez queue true]: YT's speed or
      * position, or a failure of our player (released as by a crash; its file cut short and read again); the menu's Upgrade
      * quality; Mix files' "Play these mixes"; YT's queue length logged.
@@ -1156,6 +1170,21 @@ public final class AddonDirect {
                     }
                     Object host = PlayerTap.current();
                     if (host == null) return;
+                    if (i.hasExtra("stallMs")) {
+                        // YT's player stands still for a while, as when its network does (no pause of the user's)
+                        java.lang.reflect.Method go = host.getClass().getMethod(get(host).play.getName(), boolean.class);
+                        long ms = i.getLongExtra("stallMs", 1000);
+                        Log.i(TAG, "test: YT stalls at " + Automix.position(host) + " ms for " + ms + " ms");
+                        go.invoke(host, false);
+                        main.postDelayed(() -> {
+                            try {
+                                go.invoke(host, true);
+                                Log.i(TAG, "test: YT goes on at " + Automix.position(host) + " ms");
+                            } catch (Throwable t) {
+                                Log.e(TAG, "test failed", t);
+                            }
+                        }, ms);
+                    }
                     if (i.hasExtra("speed")) {
                         float s = i.getFloatExtra("speed", 1f);
                         Engine.speed(host, s);

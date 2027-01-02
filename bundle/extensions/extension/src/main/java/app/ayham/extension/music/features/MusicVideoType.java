@@ -5,6 +5,7 @@ import android.content.SharedPreferences;
 import android.os.SystemClock;
 import android.util.Log;
 
+import org.json.JSONArray;
 import org.json.JSONObject;
 
 import java.io.ByteArrayOutputStream;
@@ -19,23 +20,32 @@ import java.net.URL;
 import java.nio.charset.StandardCharsets;
 import java.util.Collections;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.Map;
+import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
 
 /**
- * The music-video flag automix needs (a video's own intro and outro rule out a loop mix). Songs in
- * place of videos come from Morphe's "Always play the song version"; this only asks YT what the
- * playing and next ids are.
+ * What YT says the playing and next ids are: the music-video flag automix needs (a video's own intro
+ * and outro rule out a loop mix), and the explicit mark the addon search prefers rows by. Songs in
+ * place of videos come from Morphe's "Always play the song version".
  */
 public final class MusicVideoType {
     private static final String TAG = "Ayham";
-    private static final String PLAYER_URL =
-            "https://music.youtube.com/youtubei/v1/player?key=AIzaSyAOghZGza2MQSZkY_zfZ370N-PUdXEo8AI";
+    private static final String QUEUE_URL = "https://music.youtube.com/youtubei/v1/music/get_queue?prettyPrint=false";
     private static final String VIDEO = "MUSIC_VIDEO_TYPE_OMV";
     private static final String CLIENT_VERSION = "1.20260914.01.00";
 
     private static final Map<String, String> types = Collections.synchronizedMap(new HashMap<>());
+    /** Ids with YT's explicit mark. */
+    private static final Set<String> explicit = Collections.synchronizedSet(new HashSet<>());
+    /** Ids asked for (not again), and the ones still waiting for their answer. */
+    private static final Set<String> asked = Collections.synchronizedSet(new HashSet<>());
+    private static final Map<String, CountDownLatch> waiting = new ConcurrentHashMap<>();
     /** When a lookup failed on the network (elapsedRealtime ms): asked again RETRY_MS later. */
     private static final Map<String, Long> failedAt = Collections.synchronizedMap(new HashMap<>());
     private static final long RETRY_MS = 60_000;
@@ -53,37 +63,62 @@ public final class MusicVideoType {
         return VIDEO.equals(types.get(videoId));
     }
 
+    /**
+     * TRUE when YT marks the song explicit, else null: no mark says nothing (protocol.md §7). Asks when
+     * nobody has yet and waits up to waitMs for the answer; not on the main thread.
+     */
+    public static Boolean explicit(String videoId, long waitMs) {
+        if (videoId == null) return null;
+        request(videoId);
+        CountDownLatch l = waiting.get(videoId);
+        if (l != null) {
+            try {
+                //noinspection ResultOfMethodCallIgnored
+                l.await(waitMs, TimeUnit.MILLISECONDS);
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+            }
+        }
+        return explicit.contains(videoId) ? Boolean.TRUE : null;
+    }
+
     /** A lookup that failed at [failedAt] (null: none did) isn't tried again yet. */
     static boolean held(Long failedAt, long now) {
         return failedAt != null && now - failedAt < RETRY_MS;
     }
 
     /** Looks the id up once, in the background; again after a network failure. */
-    public static void request(String videoId) {
-        if (videoId == null || videoId.isEmpty() || types.containsKey(videoId)
+    public static synchronized void request(String videoId) {
+        if (videoId == null || videoId.isEmpty() || asked.contains(videoId)
                 || held(failedAt.get(videoId), SystemClock.elapsedRealtime())) return;
-        types.put(videoId, ""); // asked; unknown (not a music video) until it is answered
+        CountDownLatch answered = new CountDownLatch(1);
+        waiting.put(videoId, answered);
+        asked.add(videoId);
         worker.execute(() -> {
             try {
-                String type = lookup(videoId);
-                if (!type.isEmpty()) types.put(videoId, type);
+                Said s = said(lookup(videoId));
+                note(videoId, s.type);
+                if (s.explicit) explicit.add(videoId);
                 failedAt.remove(videoId);
-                Log.i(TAG, "video type " + videoId + ": " + (type.isEmpty() ? "unknown" : type));
+                Log.i(TAG, "video type " + videoId + ": " + (s.type.isEmpty() ? "unknown" : s.type) + (s.explicit ? ", explicit" : ""));
             } catch (IOException e) {
                 failedAt.put(videoId, SystemClock.elapsedRealtime());
-                types.remove(videoId, ""); // (a type noted meanwhile stays)
+                asked.remove(videoId);
                 Log.i(TAG, "video type " + videoId + " failed: " + e);
             } catch (Throwable t) {
                 Log.i(TAG, "video type " + videoId + " failed: " + t);
+            } finally {
+                waiting.remove(videoId);
+                answered.countDown();
             }
         });
     }
 
-    private static String lookup(String videoId) throws Exception {
-        JSONObject body = new JSONObject().put("videoId", videoId).put("context", new JSONObject()
+    private static JSONObject lookup(String videoId) throws Exception {
+        JSONObject body = new JSONObject().put("videoIds", new JSONArray().put(videoId)).put("context", new JSONObject()
                 .put("client", new JSONObject().put("clientName", "WEB_REMIX")
                         .put("clientVersion", CLIENT_VERSION).put("hl", "en").put("gl", "US")));
-        HttpURLConnection c = (HttpURLConnection) new URL(PLAYER_URL).openConnection();
+        HttpURLConnection c = (HttpURLConnection) new URL(QUEUE_URL).openConnection();
         c.setConnectTimeout(10_000);
         c.setReadTimeout(15_000);
         c.setRequestMethod("POST");
@@ -96,22 +131,53 @@ public final class MusicVideoType {
                 out.write(body.toString().getBytes(StandardCharsets.UTF_8));
             }
             int code = c.getResponseCode();
-            // an error has no player data to read (and its body may be null)
+            // an error has nothing to read (and its body may be null)
             if (code >= 400) throw new java.io.IOException("HTTP " + code);
-            return readType(c);
+            return read(c);
         } finally {
             c.disconnect();
         }
     }
 
-    private static String readType(HttpURLConnection c) throws Exception {
+    private static JSONObject read(HttpURLConnection c) throws Exception {
         try (InputStream in = c.getInputStream()) {
             ByteArrayOutputStream buf = new ByteArrayOutputStream();
-            // a player answer is a few hundred KB
-            HlsClip.capped(in, buf, 16L * 1024 * 1024);
-            JSONObject details = new JSONObject(buf.toString("UTF-8")).optJSONObject("videoDetails");
-            return details == null ? "" : details.optString("musicVideoType", "");
+            // an answer is a few KB
+            HlsClip.capped(in, buf, 4L * 1024 * 1024);
+            return new JSONObject(buf.toString("UTF-8"));
         }
+    }
+
+    /** One song's row in YT's queue answer. */
+    static final class Said {
+        String type = "";
+        boolean explicit;
+    }
+
+    static Said said(JSONObject answer) {
+        Said out = new Said();
+        JSONObject row = at(answer.optJSONArray("queueDatas"), "content");
+        if (row != null && row.has("playlistPanelVideoWrapperRenderer"))
+            row = in(row, "playlistPanelVideoWrapperRenderer", "primaryRenderer");
+        row = in(row, "playlistPanelVideoRenderer");
+        if (row == null) return out;
+        JSONObject config = in(row, "navigationEndpoint", "watchEndpoint", "watchEndpointMusicSupportedConfigs", "watchEndpointMusicConfig");
+        if (config != null) out.type = config.optString("musicVideoType", "");
+        JSONArray badges = row.optJSONArray("badges");
+        for (int i = 0; badges != null && i < badges.length(); i++) {
+            JSONObject icon = in(badges.optJSONObject(i), "musicInlineBadgeRenderer", "icon");
+            if (icon != null && "MUSIC_EXPLICIT_BADGE".equals(icon.optString("iconType"))) out.explicit = true;
+        }
+        return out;
+    }
+
+    private static JSONObject at(JSONArray a, String key) {
+        return a == null ? null : in(a.optJSONObject(0), key);
+    }
+
+    private static JSONObject in(JSONObject o, String... path) {
+        for (String p : path) o = o == null ? null : o.optJSONObject(p);
+        return o;
     }
 
     /**

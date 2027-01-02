@@ -46,6 +46,7 @@ public final class TrackMatcher {
         public String album;
         public String isrc;
         public Double durationSec;
+        /** True when YouTube marks the song; no mark says nothing (null). */
         public Boolean isExplicit;
         public boolean isVideo;
 
@@ -95,7 +96,15 @@ public final class TrackMatcher {
     private static final Pattern DASH = Pattern.compile("[" + WS + "]+[-–—|]+[" + WS + "]+");
     private static final Pattern FEATURING = Pattern.compile(Js.B0 + "(feat|ft|featuring|with)" + Js.B1 + "[^\\n\\r\\u2028\\u2029]*");
     private static final Pattern WORD_SPLIT = Pattern.compile("[" + WS + ".·~〜]+");
-    private static final Pattern NON_ALNUM = Pattern.compile("[^\\p{L}\\p{N}]");
+    /**
+     * A vowel sign is part of the word in Hindi, Bengali, Tamil, Thai and the like (protocol.md §7,
+     * marks). Dropped: the marks a writer may leave out (Arabic and Hebrew points), loose accents and
+     * emoji selectors.
+     */
+    private static final Pattern NON_ALNUM = Pattern.compile("[^\\p{L}\\p{N}\\p{M}]"
+            + "|(?=[\\p{script=Inherited}\\p{script=Arabic}\\p{script=Hebrew}\\p{script=Cyrillic}])\\p{M}");
+    /** NFKC takes the Thai and the Lao "am" apart: put together again, as they are written. Some type its tone mark after the circle. */
+    private static final Pattern THAI_AM = Pattern.compile("\\u0E4D([\\u0E48-\\u0E4B]?)\\u0E32"), LAO_AM = Pattern.compile("\\u0ECD([\\u0EC8-\\u0ECB]?)\\u0EB2");
     private static final Pattern LATIN = Pattern.compile("[a-z0-9]");
     private static final Pattern MASHUP_WORD = Pattern.compile("(?:^|[^\\p{L}\\p{N}])(?:mash[" + WS + "-]?ups?|medley)(?:$|[^\\p{L}\\p{N}])");
     private static final Pattern MASHUP_JOIN = Pattern.compile("[" + WS + "]+(?:x|×|vs\\.?|/)[" + WS + "]+");
@@ -106,11 +115,13 @@ public final class TrackMatcher {
     private static final Pattern CJK_CORE_STRIP = Pattern.compile("[" + WS + "!-/:-@\\[-`{-~・～〜ー-]+");
     /** Hiragana, katakana, CJK unified ideographs, Hangul syllables. */
     private static final Pattern CJK = Pattern.compile("[぀-ゟ゠-ヿ一-鿿가-힯]");
-    /** "\.?\b" after a word: the dot only when a word character follows it. */
-    private static final String DOT_B = "(?:\\.(?=[" + Js.WORD + "])|" + Js.B1 + ")";
+    /** "\b\.?" after a word: its dot goes with it. */
+    private static final String B1_DOT = Js.B1 + "\\.?";
     private static final Pattern ARTIST_SEPARATORS = Pattern.compile("[" + WS + "]*(?:[,&/;·|、，×]"
-            + "|" + Js.B0 + "and" + Js.B1 + "|" + Js.B0 + "x" + Js.B1 + "|" + Js.B0 + "vs" + DOT_B
-            + "|" + Js.B0 + "feat" + DOT_B + "|" + Js.B0 + "ft" + DOT_B
+            // an x joins two names only between spaces, and not before another joint ("X Harbour", "Little Mo X & Otto")
+            + "|" + Js.B0 + "and" + Js.B1
+            + "|[" + WS + "]+x[" + WS + "]+(?![" + WS + ",&/;·|、，×]|(?:and|vs|feat|ft|featuring|with)" + Js.B1 + ")"
+            + "|" + Js.B0 + "vs" + B1_DOT + "|" + Js.B0 + "feat" + B1_DOT + "|" + Js.B0 + "ft" + B1_DOT
             + "|" + Js.B0 + "featuring" + Js.B1 + "|" + Js.B0 + "with" + Js.B1 + ")[" + WS + "]*");
 
     private static Set<String> set(String... words) {
@@ -128,14 +139,33 @@ public final class TrackMatcher {
             "カバー", "カラオケ", "リミックス", "ライブ",
             "アコースティック", "インスト", "バージョン",
             "歌ってみた", "踊ってみた", "弾いてみた",
-            "翻唱", "现场", "混音",
-            "커버", "라이브", "리믹스");
+            "翻唱", "现场", "混音", "現場", "不插电", "不插電",
+            "커버", "라이브", "리믹스", "어쿠스틱",
+            "кавер", "ремикс", "акустика", "лайв");
+    /** One take named in two languages is one take (protocol.md §7, takes). */
+    private static final Map<String, String> SAME_TAKE = new HashMap<>();
+
+    static {
+        String[][] takes = {
+                {"live", "ライブ", "现场", "現場", "라이브", "лайв"}, {"acoustic", "アコースティック", "어쿠스틱", "акустика"},
+                {"unplugged", "不插电", "不插電"}, {"cover", "カバー", "翻唱", "커버", "кавер"},
+                {"remix", "リミックス", "混音", "리믹스", "ремикс"}, {"karaoke", "カラオケ"}, {"instrumental", "インスト"}, {"version", "バージョン"},
+        };
+        for (String[] t : takes) for (int i = 1; i < t.length; i++) SAME_TAKE.put(t[i], t[0]);
+    }
+
+    private static Set<String> takesOf(Set<String> versions) {
+        Set<String> out = new HashSet<>();
+        for (String v : versions) out.add(SAME_TAKE.getOrDefault(v, v));
+        return out;
+    }
+
     private static final Set<String> TRAILING_TAKES = set("instrumental", "karaoke", "acapella", "acappella", "remix", "rmx", "nightcore");
     private static final Set<String> NOVOCAL_TAKES = set("instrumental", "karaoke", "acapella", "acappella", "backing", "stems", "stem");
     private static final Set<String> NEUTRAL_SEGMENTS = set(
             "albumversion", "originalversion", "originalmix", "singleversion",
             "radioversion", "radioedit", "stereoversion", "monoversion",
-            "studioversion", "fullversion", "standardversion", "explicitversion",
+            "studioversion", "fullversion", "standardversion", "explicitversion", "cleanversion", "cleanedit",
             "deluxeversion", "originaltrack");
     private static final Set<String> NOISE_WORDS = set(
             "official", "video", "audio", "lyrics", "lyric", "lyrical", "visualizer",
@@ -188,12 +218,17 @@ public final class TrackMatcher {
 
     /** NFKC, lower case (never the device's locale: Turkish would make "LIVE" "lıve"), & as "and", CJK brackets as round ones. */
     public static String normalize(String text) {
-        String t = Normalizer.normalize(nz(text), Normalizer.Form.NFKC).toLowerCase(Locale.ROOT).replace("&", " and ");
+        String t = Normalizer.normalize(nz(text), Normalizer.Form.NFKC).toLowerCase(Locale.ROOT);
+        t = LAO_AM.matcher(THAI_AM.matcher(t).replaceAll("$1\u0E33")).replaceAll("$1\u0EB3").replace("&", " and ");
         t = CJK_OPEN.matcher(t).replaceAll("(");
         return CJK_CLOSE.matcher(t).replaceAll(")");
     }
 
-    /** Latin letters without their accents, for comparing only ("Şımarık" / "Simarik"). Other scripts keep their marks. */
+    /**
+     * Latin letters without their accents, for comparing only ("Şımarık" / "Simarik"). Other scripts
+     * keep their marks, but Hindi's dot below is often left out, and its two nasal signs are written
+     * for each other.
+     */
     public static String foldLatin(String text) {
         StringBuilder b = new StringBuilder();
         for (int i = 0; i < text.length(); ) {
@@ -201,6 +236,10 @@ public final class TrackMatcher {
             i += Character.charCount(cp);
             if (cp == 0x0131) {
                 b.append('i');
+            } else if (cp == 0x093C) {
+                continue;
+            } else if (cp == 0x0901) {
+                b.append('\u0902');
             } else if (cp < 0x80 || Character.UnicodeScript.of(cp) != Character.UnicodeScript.LATIN) {
                 b.appendCodePoint(cp);
             } else {
@@ -275,7 +314,10 @@ public final class TrackMatcher {
         return r.isEmpty() ? null : r.get(0);
     }
 
-    /** The accepted rows, best first; ties keep the addon's order. */
+    /**
+     * The accepted rows, best first. Equal scores (protocol.md §7): the song's own guests, then the same
+     * "clean" or not, then the addon's order.
+     */
     public static <T extends Candidate> List<T> ranked(List<T> candidates, Target target) {
         final List<T> scored = new ArrayList<>();
         final Map<T, Integer> values = new HashMap<>();
@@ -288,9 +330,77 @@ public final class TrackMatcher {
         List<T> credited = new ArrayList<>();
         for (T c : scored) if (artistScore(nz(target.artist), c.artist) != null) credited.add(c);
         List<T> out = new ArrayList<>(credited.isEmpty() ? scored : credited);
-        // stable, as Kotlin's sortedByDescending
-        Collections.sort(out, (a, b) -> Integer.compare(values.get(b), values.get(a)));
+        final List<List<String>> guests = guestNames(target.title);
+        final boolean clean = Boolean.FALSE.equals(saysExplicit(target.title));
+        final Map<T, Integer> other = new HashMap<>();
+        for (T c : out)
+            other.put(c, (otherGuests(c, target, guests) ? 2 : 0) + (Boolean.FALSE.equals(said(c)) != clean ? 1 : 0));
+        // stable: what is still equal keeps its place
+        Collections.sort(out, (a, b) -> {
+            int d = Integer.compare(values.get(b), values.get(a));
+            return d != 0 ? d : Integer.compare(other.get(a), other.get(b));
+        });
         return out;
+    }
+
+    private static final String ANY = "[^\\n\\r\\u2028\\u2029]";
+    /** The guests a title names: "(feat. X)", "(with X & Y)", "feat. X". */
+    private static final Pattern GUEST_ASIDE = Pattern.compile("[(\\[][" + WS + "]*(?:feat|ft|featuring|with)" + Js.B1 + "\\.?([^()\\[\\]]*)[)\\]]");
+    private static final Pattern GUEST_OPEN = Pattern.compile("[" + WS + "](?:feat|ft|featuring)" + Js.B1 + "\\.?[" + WS + "](" + ANY + "*?)(?=["
+            + WS + "]+[-–—|]+[" + WS + "]|[(\\[]|$)");
+
+    /** Each guest's name as its words, as {@link #artistNames}. */
+    static List<List<String>> guestNames(String title) {
+        String text = normalize(title);
+        List<List<String>> out = new ArrayList<>();
+        Matcher m = GUEST_ASIDE.matcher(text);
+        while (m.find()) out.addAll(artistNames(m.group(1)));
+        m = GUEST_OPEN.matcher(GUEST_ASIDE.matcher(text).replaceAll(" "));
+        if (m.find()) out.addAll(artistNames(m.group(1)));
+        return out;
+    }
+
+    /** The row's title names a guest the song has nowhere, or the song's title one the row has nowhere. */
+    private static boolean otherGuests(Candidate row, Target target, List<List<String>> wanted) {
+        List<List<String>> got = guestNames(row.title), song = new ArrayList<>(wanted), all = new ArrayList<>(got);
+        song.addAll(artistNames(target.artist));
+        all.addAll(artistNames(row.artist));
+        return missing(got, song) || missing(wanted, all);
+    }
+
+    private static boolean missing(List<List<String>> names, List<List<String>> all) {
+        for (List<String> n : names) {
+            boolean found = false;
+            for (List<String> x : all) if (sameArtist(n, x)) found = true;
+            if (!found) return true;
+        }
+        return false;
+    }
+
+    private static final Pattern ASIDE = Pattern.compile("[(\\[][^()\\[\\]]*[)\\]]|[" + WS + "][-–—|]+[" + WS + "]" + ANY + "*$");
+    private static final Set<String> MARK_WORDS = set("clean", "explicit", "version", "edit", "edition", "album", "single", "radio", "lyrics", "content");
+
+    /** "(Clean)" or "(Explicit)" on a title or an album: false, true, or null when it says neither. */
+    static Boolean saysExplicit(String text) {
+        Set<String> said = new HashSet<>();
+        Matcher m = ASIDE.matcher(normalize(text));
+        while (m.find()) {
+            List<String> words = wordsOf(m.group());
+            if (MARK_WORDS.containsAll(words)) said.addAll(words);   // ("(Clean Cut Remix)" says nothing)
+        }
+        return said.contains("clean") ? Boolean.FALSE : said.contains("explicit") ? Boolean.TRUE : null;
+    }
+
+    /** What the row's title, or else its album, says of itself. */
+    private static Boolean said(Candidate row) {
+        Boolean t = saysExplicit(row.title);
+        return t != null ? t : saysExplicit(row.album);
+    }
+
+    /** The same, or else the row's flag. */
+    private static Boolean explicitOf(Candidate row) {
+        Boolean s = said(row);
+        return s != null ? s : row.explicit;
     }
 
     /** How confident this is the same recording, or null when it is not one. */
@@ -305,7 +415,7 @@ public final class TrackMatcher {
         boolean isTitleMatch = wanted.core.equals(got.core)
                 || romajiOf(wanted.core).equals(romajiOf(got.core))
                 || isTranslationMatch(wanted, got)
-                || (!mashup && !(Js.length(wanted.core) <= 3 || Js.length(got.core) <= 3)
+                || (!mashup && lettersIn(wanted.core) > 3 && lettersIn(got.core) > 3
                 && (wanted.core.contains(got.core) || got.core.contains(wanted.core)));
         if (!isTitleMatch) return null;
 
@@ -313,7 +423,7 @@ public final class TrackMatcher {
         Set<String> effective = new LinkedHashSet<>(got.versions);
         effective.addAll(intersect(albumMarks, NOVOCAL_TAKES));
         effective.addAll(intersect(albumMarks, wanted.versions));
-        if (!sameSet(wanted.versions, effective)) return null;
+        if (!sameSet(takesOf(wanted.versions), takesOf(effective))) return null;
 
         Integer credited = artistScore(nz(target.artist), candidate.artist);
         Integer duration = durationScore(target.durationSec, positive(candidate.durationSec), credited != null);
@@ -321,9 +431,7 @@ public final class TrackMatcher {
         Integer artist = credited != null ? credited
                 : (!target.isVideo && !mashup && withinSeconds(candidate, target, CREDIT_OVERRIDE_SEC) ? Integer.valueOf(CREDITS_DISAGREE) : null);
         if (artist == null) return null;
-        Integer explicit = explicitScore(target.isExplicit, candidate.explicit);
-        if (explicit == null) return null;
-        return BASE + artist + duration + albumScore(target.album, candidate.album) + explicit + contextScore(wanted, got);
+        return BASE + artist + duration + albumScore(target.album, candidate.album) + explicitScore(target.isExplicit, explicitOf(candidate)) + contextScore(wanted, got);
     }
 
     public static boolean matches(Candidate candidate, String title, String artist, Double durationSec) {
@@ -667,10 +775,24 @@ public final class TrackMatcher {
 
     // ---- artist ----
 
+    private static final Pattern MARKS = Pattern.compile("\\p{M}");
+
+    /** A vowel sign is no letter of its own. */
+    private static int lettersIn(String core) {
+        return Js.length(MARKS.matcher(core).replaceAll(""));
+    }
+
+    private static boolean onlyInitials(String credit) {
+        for (String name : Js.split(foldLatin(normalize(credit)), ARTIST_SEPARATORS))
+            for (String w : wordsOf(name)) if (Js.length(w) > 1) return false;
+        return true;
+    }
+
     private static Integer artistScore(String wanted, String got) {
         List<List<String>> want = artistNames(wanted), have = artistNames(got);
         if (want.isEmpty() || have.isEmpty()) return 0;
-        if (!sharesArtist(wanted, got)) return null;
+        // a credit of initials only ("V", "A/B/C") is written in too many ways to refuse a row by
+        if (!sharesArtist(wanted, got)) return onlyInitials(wanted) || onlyInitials(got) ? 0 : null;
         return key(want).equals(key(have)) ? ARTIST_EXACT : ARTIST_SHARED;
     }
 
@@ -682,15 +804,16 @@ public final class TrackMatcher {
         return String.join("|", joined);
     }
 
-    /** The credited artists, each as its own list of words, de-duplicated in first-seen order. */
+    /**
+     * The credited artists, each as its own list of words, de-duplicated in first-seen order. One-letter
+     * words (initials) are left out; a name of nothing else is one word: "V", "A.B.C." = "ABC".
+     */
     public static List<List<String>> artistNames(String value) {
         Map<String, List<String>> seen = new LinkedHashMap<>();
         for (String name : Js.split(foldLatin(normalize(nz(value))), ARTIST_SEPARATORS)) {
-            List<String> words = new ArrayList<>();
-            for (String w : Js.split(name, WORD_SPLIT)) {
-                String s = strip(w);
-                if (Js.length(s) > 1) words.add(s);
-            }
+            List<String> words = new ArrayList<>(), all = wordsOf(name);
+            for (String s : all) if (Js.length(s) > 1) words.add(s);
+            if (words.isEmpty() && !all.isEmpty()) words.add(String.join("", all));
             if (!words.isEmpty()) seen.put(String.join(" ", words), words);
         }
         return new ArrayList<>(seen.values());
@@ -725,9 +848,9 @@ public final class TrackMatcher {
         return want != null && have != null && want.equals(have) ? ALBUM_EXACT : 0;
     }
 
-    private static Integer explicitScore(Boolean wanted, Boolean got) {
-        if (wanted == null || got == null) return 0;
-        return !wanted.equals(got) ? null : EXPLICIT_EXACT;
+    /** The marks are often missing or wrong (protocol.md §7): unequal ones cost points, never the row. */
+    private static int explicitScore(Boolean wanted, Boolean got) {
+        return wanted != null && wanted.equals(got) ? EXPLICIT_EXACT : 0;
     }
 
     public static Set<String> albumVersionMarkers(String album) {

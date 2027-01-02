@@ -381,6 +381,11 @@ public final class OffsetFit {
      * stands in for them.
      */
     public static Result window(Side yt, Side ad, double winSec, double lenSec) {
+        return window(yt, ad, winSec, lenSec, 0, COARSE_LAG_SEC);
+    }
+
+    /** As {@link #window}, only offsets within lagSec of aroundSec. */
+    static Result window(Side yt, Side ad, double winSec, double lenSec, double aroundSec, double lagSec) {
         yt.finish();
         ad.finish();
         final double ytDur = yt.durationSec();
@@ -395,7 +400,7 @@ public final class OffsetFit {
         // extension's fitWindow (offset-map.md, Window check): every sample compared is known whatever
         // the offset. coarse() and fine() slide their second side under the first, so they return
         // YouTube time - addon time, the negative of offsetSec.
-        Lag c = coarse(logEnv(adRms), logEnv(ytRms), start, span, 0, COARSE_LAG_SEC);
+        Lag c = coarse(logEnv(adRms), logEnv(ytRms), start, span, 0 - aroundSec, lagSec);
         if (c == null || c.score < MIN_SCORE) {
             Result r = none("no match");
             r.score = c == null ? null : c.score;

@@ -123,7 +123,12 @@ public final class Pick {
         r.artist = Js.text(raw.get("artist"));
         r.album = raw.get("album") == null ? null : Js.text(raw.get("album"));
         r.durationSec = Js.num(raw.get("duration"));
-        r.explicit = Js.flag(raw.get("explicit"), null);
+        // the explicit mark, under the names addons use
+        r.explicit = Js.flag(raw.get("explicit"), Js.flag(raw.get("isExplicit"), null));
+        if (r.explicit == null) {
+            String rated = Js.text(raw.get("contentRating")).trim();
+            r.explicit = rated.equalsIgnoreCase("explicit") ? Boolean.TRUE : rated.equalsIgnoreCase("clean") ? Boolean.FALSE : null;
+        }
         r.isrc = isrcOf(raw.get("isrc"));
         r.tier = tierOf(q);
         r.kbps = Js.num(Js.group1(KBPS, q));

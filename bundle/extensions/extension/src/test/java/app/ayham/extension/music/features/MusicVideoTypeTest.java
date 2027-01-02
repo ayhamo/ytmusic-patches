@@ -145,4 +145,22 @@ public class MusicVideoTypeTest {
             };
         }
     }
+
+    private static org.json.JSONObject answer(String row) throws Exception {
+        return new org.json.JSONObject("{\"queueDatas\":[{\"content\":" + row + "}]}");
+    }
+
+    private static final String SONG = "{\"playlistPanelVideoRenderer\":{\"badges\":[{\"musicInlineBadgeRenderer\":{\"icon\":{\"iconType\":\"MUSIC_EXPLICIT_BADGE\"}}}],"
+            + "\"navigationEndpoint\":{\"watchEndpoint\":{\"watchEndpointMusicSupportedConfigs\":{\"watchEndpointMusicConfig\":{\"musicVideoType\":\"MUSIC_VIDEO_TYPE_ATV\"}}}}}}";
+
+    @Test
+    public void theQueueRowSaysTypeAndExplicit() throws Exception {
+        for (String row : new String[]{SONG, "{\"playlistPanelVideoWrapperRenderer\":{\"primaryRenderer\":" + SONG + "}}"}) {
+            MusicVideoType.Said s = MusicVideoType.said(answer(row));
+            assertEquals("MUSIC_VIDEO_TYPE_ATV", s.type);
+            assertTrue(s.explicit);
+        }
+        assertFalse(MusicVideoType.said(answer("{\"playlistPanelVideoRenderer\":{}}")).explicit);
+        assertEquals("", MusicVideoType.said(new org.json.JSONObject("{}")).type);
+    }
 }

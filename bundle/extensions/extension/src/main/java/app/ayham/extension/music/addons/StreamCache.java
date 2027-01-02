@@ -451,10 +451,9 @@ public final class StreamCache {
      */
     public static synchronized boolean discard(Context c, Entry e) {
         if (e == null || open.containsKey(e.key)) return false;
-        boolean gone = new File(dir(c), e.key + ".bin").delete();
-        //noinspection ResultOfMethodCallIgnored
-        new File(dir(c), e.key + ".meta").delete();
-        return gone;
+        boolean gone = e.data.exists();
+        e.forget();   // a fetch still running doesn't list its chunk in a new file full of holes
+        return gone && !e.data.exists();
     }
 
     /**
@@ -504,6 +503,8 @@ public final class StreamCache {
     /** MediaExtractor's view of an entry: it reads only what it seeks to. */
     public static final class Source extends android.media.MediaDataSource {
         private final Entry e;
+        /** The last failed read: the extractor takes one for the file's end and says nothing. */
+        public volatile IOException failed;
 
         public Source(Entry e) {
             this.e = e;
@@ -514,7 +515,13 @@ public final class StreamCache {
             if (size == 0) return 0;
             int total = 0;
             while (total < size) {
-                int n = e.read(position + total, buffer, offset + total, size - total);
+                int n;
+                try {
+                    n = e.read(position + total, buffer, offset + total, size - total);
+                } catch (IOException x) {
+                    failed = x;
+                    throw x;
+                }
                 if (n < 0) return total == 0 ? -1 : total;
                 total += n;
             }

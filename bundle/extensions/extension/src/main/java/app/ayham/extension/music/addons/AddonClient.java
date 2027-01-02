@@ -115,6 +115,8 @@ public final class AddonClient {
     public static final class Tried {
         public final String addon, row, why;
         public final List<Pick.Refusal> refused;
+        /** A lost connection, not yet counted against the addon at this base ({@link #settle}). */
+        String lost;
 
         Tried(String addon, String row, String why, List<Pick.Refusal> refused) {
             this.addon = addon;
@@ -186,6 +188,9 @@ public final class AddonClient {
     static final long TTL_MANIFEST = 10 * 60_000L, TTL_SEARCH = 10 * 60_000L, TTL_STREAM = 5 * 60_000L;
     static final int CACHE_MAX = 128;
     static final int RETRIES_429 = 2;
+    /** §5: a search or manifest that met a server error or a lost connection is asked this many times more, after 0.5 s and 1 s. */
+    static final int RETRIES_DOWN = 2;
+    static final long RETRY_DOWN_MS = 500;
     /** A 429's wait (Retry-After) is kept to, 60 s at most; one over 8 s isn't sat out here, so another source is tried. */
     static final long WAIT_429_MAX_MS = 60_000, SIT_OUT_MS = 8000;
     // health: this many failures in a row (not misses) put an addon to rest, 2 min doubling to 30 min
@@ -277,9 +282,14 @@ public final class AddonClient {
         return until != null ? until - now() : 0;
     }
 
-    Object getJson(String base, String url, boolean manifest, boolean retry429) {
+    /** How often an addon answered anything at all: none while a song was asked for means the connection was down. */
+    private final java.util.concurrent.atomic.AtomicLong answers = new java.util.concurrent.atomic.AtomicLong();
+
+    /** again: a 429, a server error or a lost connection is asked again (never a /stream call, which costs the user's limit). */
+    Object getJson(String base, String url, boolean manifest, boolean again) {
         if (!Protocol.allowed(url, allowLocalHttp)) throw new AddonError("error", "https only");
-        for (int attempt = 0; ; attempt++) {
+        int down = 0;
+        for (int attempt = 0; ; ) {
             // (looked at again after the sleep: another request's 429 can have made the wait longer meanwhile)
             for (long wait; (wait = quietFor(base)) > 0; ) {
                 if (wait > SIT_OUT_MS) throw new AddonError("limit", "rate limited, free in " + (wait + 999) / 1000 + " s");
@@ -293,16 +303,31 @@ public final class AddonClient {
             } catch (StreamManifest.Refused e) {
                 throw new AddonError("error", e.getMessage());   // a redirect off https or onto this device (§1)
             } catch (IOException e) {
-                throw new AddonError("down", "network: " + (e.getMessage() != null ? e.getMessage() : e.toString()));
+                if (again && down < RETRIES_DOWN) {
+                    sleep(RETRY_DOWN_MS << down++);
+                    continue;
+                }
+                throw new AddonError("down", NETWORK + (e.getMessage() != null ? e.getMessage() : e.toString()));
             }
+            answers.incrementAndGet();
             if (r.status == 429) {
                 Double ra = retryAfterSec(r.headers.get("retry-after"), now());
                 double ms = Math.min(WAIT_429_MAX_MS, Math.max(500, ra != null ? ra * 1000 : 500 << attempt));
                 quiet(base, (long) ms);
-                if (!retry429 || attempt >= RETRIES_429 || ms > SIT_OUT_MS) throw new AddonError("down", "rate limited (429)", 429, ra);
+                if (!again || attempt >= RETRIES_429 || ms > SIT_OUT_MS) throw new AddonError("down", "rate limited (429)", 429, ra);
+                attempt++;
                 continue;
             }
             if (r.status == 404) throw new AddonError(manifest ? "error" : "miss", "not found (404)", 404, null);
+            if (again && down < RETRIES_DOWN && (r.status == 500 || r.status >= 502 && r.status <= 504)) {
+                Double ra = retryAfterSec(r.headers.get("retry-after"), now());
+                long ms = ra != null ? Math.round(ra * 1000) : RETRY_DOWN_MS << down;
+                if (ms <= SIT_OUT_MS) {
+                    down++;
+                    sleep(ms);
+                    continue;
+                }
+            }
             if (r.status >= 500) throw new AddonError("down", "server error (" + r.status + ")", r.status, null);
             if (r.status >= 400) {
                 String detail = "";
@@ -597,23 +622,47 @@ public final class AddonClient {
         return out;
     }
 
-    private void failed(String base, String host, RuntimeException e, long t0, List<Tried> tried) {
+    /** [opening]: the search had answered, so a /stream that couldn't connect is no fault of the addon (§5). */
+    private void failed(String base, String host, RuntimeException e, long t0, List<Tried> tried, boolean opening) {
         String kind = e instanceof AddonError ? ((AddonError) e).kind : "error";
         if ("limit".equals(kind)) {   // not asked: not a fault
             tried.add(new Tried(host, null, e.getMessage(), null));
             return;
         }
         String why = Protocol.scrub(e.getMessage() != null ? e.getMessage() : e.toString());
-        note(base, "miss".equals(kind) ? null : Boolean.FALSE, why, now() - t0);
-        tried.add(new Tried(host, null, why, null));
+        Tried t = new Tried(host, null, why, null);
+        if (why.startsWith(NETWORK)) t.lost = opening ? null : base;   // the addon's fault only if another one could be reached
+        else note(base, "miss".equals(kind) ? null : Boolean.FALSE, why, now() - t0);
+        tried.add(t);
         log.log("addons: " + host + ": " + why);
+    }
+
+    static final String NETWORK = "network: ";
+
+    /**
+     * §5: the lost connections of one song's asking. Counted against their addons only when an addon
+     * answered meanwhile ([before]: the answers as it began); otherwise the phone was offline.
+     */
+    private void settle(List<Tried> tried, long before) {
+        boolean online = answers.get() != before;
+        for (Tried t : tried) {
+            String base = t.lost;
+            t.lost = null;
+            if (base != null && online) note(base, false, t.why, null);
+        }
     }
 
     // ---- the look-ahead and the opening (§8) ----
 
     /** Search and pick only, every addon in priority order. No /stream calls: safe for the next song. */
     public FindResult find(TrackMatcher.Target target, List<Addon> addons, Options opt) {
-        if (opt == null) opt = new Options();
+        long before = answers.get();
+        FindResult out = search(target, addons, opt == null ? new Options() : opt);
+        settle(out.tried, before);
+        return out;
+    }
+
+    private FindResult search(TrackMatcher.Target target, List<Addon> addons, Options opt) {
         FindResult out = new FindResult();
         List<Found> stereo = new ArrayList<>();
         for (Addon a : addons) {
@@ -672,7 +721,7 @@ public final class AddonClient {
             if (!choice.atmos.isEmpty()) atmosOut.add(new Found(addon, choice.atmos, true));
             if (!opt.atmosOnly && !choice.open.isEmpty()) stereoOut.add(new Found(addon, choice.open));
         } catch (RuntimeException e) {
-            failed(addon.base, host, e, t0, tried);
+            failed(addon.base, host, e, t0, tried, false);
         }
     }
 
@@ -703,9 +752,9 @@ public final class AddonClient {
                     return o;
                 }
             } catch (AddonError e) {
-                failed(addon.base, addon.host, e, t0, tried);
+                failed(addon.base, addon.host, e, t0, tried, true);
             } catch (RuntimeException e) {
-                failed(addon.base, addon.host, e, t0, tried);
+                failed(addon.base, addon.host, e, t0, tried, true);
             }
         }
         Opened none = new Opened();
@@ -785,8 +834,11 @@ public final class AddonClient {
 
     /** The first addon, in priority order, with a row that opens and passes the probe. */
     public Opened resolve(TrackMatcher.Target target, List<Addon> addons, Options opt) {
-        FindResult f = find(target, addons, opt);
-        return open(f.found, target, opt, f.tried);
+        long before = answers.get();
+        FindResult f = search(target, addons, opt == null ? new Options() : opt);
+        Opened o = open(f.found, target, opt, f.tried);
+        settle(f.tried, before);
+        return o;
     }
 
     /** One addon's lane in the race: the answer waiting for the check, its misses, and whether it ended. */
@@ -812,6 +864,7 @@ public final class AddonClient {
         final int n = addons.size();
         final Lane[] lanes = new Lane[n];
         final Object lock = new Object();
+        final long before = answers.get();
         // over[0]: the race is decided; over[1]: an answer is being checked (the lanes wait it out)
         final boolean[] over = new boolean[2];
         for (int i = 0; i < n; i++) lanes[i] = new Lane();
@@ -873,6 +926,7 @@ public final class AddonClient {
         for (Lane l : lanes) synchronized (l.tried) {
             tried.addAll(l.tried);
         }
+        settle(tried, before);
         if (won != null) {
             won.tried = tried;
             return won;
@@ -924,9 +978,9 @@ public final class AddonClient {
                         }
                     }
                 } catch (AddonError e) {
-                    failed(f.addon.base, f.addon.host, e, t0, lane.tried);
+                    failed(f.addon.base, f.addon.host, e, t0, lane.tried, true);
                 } catch (RuntimeException e) {
-                    failed(f.addon.base, f.addon.host, e, t0, lane.tried);
+                    failed(f.addon.base, f.addon.host, e, t0, lane.tried, true);
                 }
             }
         } catch (InterruptedException ignored) {

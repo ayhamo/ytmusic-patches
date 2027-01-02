@@ -29,7 +29,7 @@ import app.ayham.extension.music.automix.Json;
  */
 public class AddonClientTest {
     interface Route {
-        AddonClient.Response answer(String kind, String id, String query);
+        AddonClient.Response answer(String kind, String id, String query) throws IOException;
     }
 
     static final class Hit {
@@ -619,7 +619,7 @@ public class AddonClientTest {
         assertEquals(n, hitsOf("down", null).size());
         now += 2 * 60_000 + 1;
         c.resolve(song(), list("down"), null);
-        assertEquals("asked again after its rest", n + 1, hitsOf("down", null).size());
+        assertEquals("asked again after its rest", n + 3, hitsOf("down", null).size());
     }
 
     @Test
@@ -830,5 +830,85 @@ public class AddonClientTest {
         AddonClient.Opened got = cl.race(song(), list("one", "two"), null);
         assertNull(got.none);
         assertEquals(0, both.getCount());
+    }
+
+    // ---- asked again after a server error or a lost connection ----
+
+    @Test
+    public void aServerErrorOnASearchIsAskedTwiceMore() {
+        final int[] n = {0};
+        addon("shaky", "search", (k, id, q) -> ++n[0] <= 2 ? json(503, "{}") : json(200, tracks(row("a", ""))));
+        AddonClient c = client();
+        assertEquals(1, c.search(new AddonClient.Addon(base("shaky")), song(), "q", c.manifest(base("shaky"))).size());
+        assertEquals(Arrays.asList(500L, 1000L), sleeps);
+    }
+
+    @Test
+    public void aServersRetryAfterIsKeptUpToEightSeconds() {
+        final int[] n = {0};
+        addon("waits", "search", (k, id, q) -> ++n[0] == 1 ? json(502, "{}", "3") : json(200, tracks(row("a", ""))));
+        addon("long", "search", (k, id, q) -> json(502, "{}", "9"));
+        AddonClient c = client();
+        assertEquals(1, c.search(new AddonClient.Addon(base("waits")), song(), "q", c.manifest(base("waits"))).size());
+        assertEquals(Arrays.asList(3000L), sleeps);
+        assertEquals("down", kind(() -> c.search(new AddonClient.Addon(base("long")), song(), "q", c.manifest(base("long")))));
+        assertEquals(1, hitsOf("long", "search").size());
+    }
+
+    @Test
+    public void notImplementedAndAStreamAreNotAskedAgain() {
+        addon("no", "search", (k, id, q) -> json(501, "{}"));
+        addon("st", "search", (k, id, q) -> json(200, tracks(row("a", ""))));
+        addon("st", "stream", (k, id, q) -> json(503, "{}"));
+        AddonClient c = client();
+        assertEquals("down", kind(() -> c.search(new AddonClient.Addon(base("no")), song(), "q", c.manifest(base("no")))));
+        assertEquals(1, hitsOf("no", "search").size());
+        c.resolve(song(), list("st"), null);
+        assertEquals(1, hitsOf("st", "stream").size());
+        assertEquals(new ArrayList<Long>(), sleeps);
+    }
+
+    private static AddonClient.Response lost() throws IOException {
+        throw new IOException("Unable to resolve host");
+    }
+
+    @Test
+    public void aLostConnectionIsNoAddonsFaultWhenNoneAnswered() {
+        addon("x", "manifest.json", (k, id, q) -> lost());
+        addon("y", "manifest.json", (k, id, q) -> lost());
+        AddonClient c = client();
+        for (int i = 0; i < 4; i++) c.resolve(song(), list("x", "y"), null);
+        AddonClient.Opened got = c.resolve(song(), list("x"), null);
+        assertTrue(got.tried.get(0).why, got.tried.get(0).why.startsWith("network: "));   // never put to rest
+    }
+
+    @Test
+    public void aLostConnectionCountsWhenAnotherAddonAnswered() {
+        addon("x", "manifest.json", (k, id, q) -> lost());
+        addon("z", "search", (k, id, q) -> json(200, tracks()));
+        AddonClient c = client();
+        for (int i = 0; i < 3; i++) {
+            TrackMatcher.Target t = song();
+            t.title = "Blinding Lights " + i;   // another search each time: a kept answer says nothing of the connection
+            c.resolve(t, list("x", "z"), null);
+        }
+        AddonClient.Opened got = c.resolve(song(), list("x"), null);
+        assertEquals("resting after failures", got.tried.get(0).why);
+    }
+
+    @Test
+    public void aStreamThatCannotConnectIsNoFault() {
+        addon("s", "search", (k, id, q) -> json(200, tracks(row("a", ""))));
+        addon("s", "stream", (k, id, q) -> lost());
+        AddonClient c = client();
+        for (int i = 0; i < 5; i++) {
+            TrackMatcher.Target t = song();
+            t.durationSec = 200.0 + i * 0.1;
+            AddonClient.Opened got = c.resolve(t, list("s"), null);
+            assertTrue(got.tried.toString(), got.tried.get(got.tried.size() - 1).why.startsWith("network: "));
+            now += 11 * 60_000;
+            c.resolve(t, list("s"), null);
+        }
+        assertEquals(0, c.health().values().iterator().next().fails);
     }
 }
